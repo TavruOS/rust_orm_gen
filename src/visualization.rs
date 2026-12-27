@@ -5,6 +5,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::interval;
 
+fn escape_html(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
 /// Theme configuration for visualizations
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Theme {
@@ -124,6 +133,7 @@ pub struct SchemaMonitor {
     last_relationships: Arc<Mutex<Option<Vec<Relationship>>>>,
     change_history: Arc<Mutex<Vec<SchemaChangeEvent>>>,
     is_monitoring: Arc<Mutex<bool>>,
+    task: Mutex<Option<tokio::task::AbortHandle>>,
 }
 
 impl SchemaMonitor {
@@ -134,33 +144,39 @@ impl SchemaMonitor {
             last_relationships: Arc::new(Mutex::new(None)),
             change_history: Arc::new(Mutex::new(Vec::new())),
             is_monitoring: Arc::new(Mutex::new(false)),
+            task: Mutex::new(None),
         }
     }
 
-    /// Start monitoring the schema for changes
+    /// Start simulated heartbeats; this does not compare database schemas.
+    /// Stop aborts the heartbeat task before the monitor can be restarted.
     pub async fn start_monitoring<F>(&self, database_url: &str, callback: F) -> Result<(), OrmError>
     where
         F: Fn(SchemaChangeEvent) + Send + Sync + 'static,
     {
+        if self.config.check_interval_seconds == 0 {
+            return Err(OrmError::ParseError(
+                "Monitoring interval must be greater than zero".into(),
+            ));
+        }
         let mut is_monitoring = self.is_monitoring.lock().unwrap();
         if *is_monitoring {
             return Ok(());
         }
         *is_monitoring = true;
-        drop(is_monitoring);
 
         let config = self.config.clone();
         let last_schema = Arc::clone(&self.last_schema);
         let last_relationships = Arc::clone(&self.last_relationships);
         let change_history = Arc::clone(&self.change_history);
-        let is_monitoring = Arc::clone(&self.is_monitoring);
+        let monitoring_flag = Arc::clone(&self.is_monitoring);
         let database_url = database_url.to_string();
 
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             let mut interval = interval(Duration::from_secs(config.check_interval_seconds));
 
             while {
-                let is_monitoring_guard = is_monitoring.lock().unwrap();
+                let is_monitoring_guard = monitoring_flag.lock().unwrap();
                 *is_monitoring_guard
             } {
                 interval.tick().await;
@@ -179,6 +195,8 @@ impl SchemaMonitor {
                 }
             }
         });
+        *self.task.lock().unwrap() = Some(task.abort_handle());
+        drop(is_monitoring);
 
         Ok(())
     }
@@ -187,6 +205,9 @@ impl SchemaMonitor {
     pub fn stop_monitoring(&self) {
         let mut is_monitoring = self.is_monitoring.lock().unwrap();
         *is_monitoring = false;
+        if let Some(task) = self.task.lock().unwrap().take() {
+            task.abort();
+        }
     }
 
     /// Check for schema changes
@@ -209,10 +230,12 @@ impl SchemaMonitor {
         if config.track_schema_changes {
             let event = SchemaChangeEvent {
                 timestamp: current_time,
-                event_type: "schema_check".to_string(),
+                event_type: "heartbeat".to_string(),
                 table_name: None,
                 column_name: None,
-                change_description: "Schema check completed".to_string(),
+                change_description:
+                    "Monitoring heartbeat; database schema comparison is not implemented"
+                        .to_string(),
                 severity: "info".to_string(),
             };
 
@@ -274,7 +297,62 @@ impl SchemaVisualizer {
     }
 
     /// Generate Graphviz DOT format with enhanced styling
+    fn validate_diagram(&self) -> Result<(), OrmError> {
+        let identifier = |value: &str| {
+            !value.is_empty()
+                && value.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        };
+        for table in &self.tables {
+            if !identifier(&table.name)
+                || table.columns.iter().any(|column| {
+                    !identifier(&column.name)
+                        || column.data_type.is_empty()
+                        || !column
+                            .data_type
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || " _()[]".contains(c))
+                })
+            {
+                return Err(OrmError::ParseError("Diagram requires simple ASCII identifiers and types; use HTML or JSON for other schema names".into()));
+            }
+        }
+        for rel in &self.relationships {
+            if ![
+                &rel.from_table,
+                &rel.from_column,
+                &rel.to_table,
+                &rel.to_column,
+            ]
+            .iter()
+            .all(|name| identifier(name))
+                || !rel
+                    .relationship_type
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || " _:".contains(c))
+            {
+                return Err(OrmError::ParseError(
+                    "Unsupported diagram relationship label or identifier".into(),
+                ));
+            }
+        }
+        for value in [
+            &self.config.theme.font_family,
+            &self.config.theme.background_color,
+            &self.config.theme.border_color,
+        ] {
+            if !value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || " #(),.%_-".contains(c))
+            {
+                return Err(OrmError::ParseError("Unsafe diagram theme value".into()));
+            }
+        }
+        Ok(())
+    }
+
     pub fn generate_dot(&self) -> Result<String, OrmError> {
+        self.validate_diagram()?;
         let mut dot = String::new();
         dot.push_str("digraph DatabaseSchema {\n");
         dot.push_str("  rankdir=LR;\n");
@@ -308,7 +386,7 @@ impl SchemaVisualizer {
                     dot.push_str(&format!("|{}", column_label));
                 }
             }
-            dot.push_str("}}\"];\n");
+            dot.push_str("}\"];\n");
         }
 
         // Add relationships
@@ -331,25 +409,28 @@ impl SchemaVisualizer {
 
     /// Generate Mermaid format with enhanced styling
     pub fn generate_mermaid(&self) -> Result<String, OrmError> {
+        self.validate_diagram()?;
         let mut mermaid = String::new();
         mermaid.push_str("erDiagram\n");
 
         for table in &self.tables {
             mermaid.push_str(&format!("    {} {{\n", table.name));
             for column in &table.columns {
-                let mut column_line = format!("        {}", column.name);
-                if self.config.show_data_types {
-                    column_line.push_str(&format!(" {}", column.data_type));
-                }
+                let data_type = if self.config.show_data_types {
+                    column.data_type.replace(' ', "_")
+                } else {
+                    "unknown".into()
+                };
+                let mut column_line = format!("        {} {}", data_type, column.name);
                 if self.config.show_constraints {
                     if column.is_primary_key {
                         column_line.push_str(" PK");
                     }
                     if column.is_foreign_key {
-                        column_line.push_str(" FK");
+                        column_line.push_str(if column.is_primary_key { ", FK" } else { " FK" });
                     }
                     if !column.is_nullable {
-                        column_line.push_str(" NOT NULL");
+                        column_line.push_str(" \"NOT NULL\"");
                     }
                 }
                 mermaid.push_str(&format!("{}\n", column_line));
@@ -371,6 +452,22 @@ impl SchemaVisualizer {
 
     /// Generate enhanced HTML with interactive features
     pub fn generate_html(&self) -> Result<String, OrmError> {
+        let theme = &self.config.theme;
+        for value in [
+            &theme.font_family,
+            &theme.primary_color,
+            &theme.secondary_color,
+            &theme.background_color,
+            &theme.text_color,
+            &theme.border_color,
+        ] {
+            if !value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || " #(),.%_-".contains(c))
+            {
+                return Err(OrmError::ParseError("Unsafe CSS theme value".into()));
+            }
+        }
         let mut html = String::new();
         html.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n");
         html.push_str("    <meta charset=\"UTF-8\">\n");
@@ -421,10 +518,10 @@ impl SchemaVisualizer {
         html.push_str("    <div class=\"controls\">\n");
         html.push_str("        <input type=\"text\" class=\"search\" id=\"searchInput\" placeholder=\"Search tables...\">\n");
         html.push_str(
-            "        <button class=\"btn\" onclick=\"exportSVG()\">Export SVG</button>\n",
+            "        <button class=\"btn\" onclick=\"exportHTML()\">Download HTML</button>\n",
         );
         html.push_str(
-            "        <button class=\"btn\" onclick=\"exportPDF()\">Export PDF</button>\n",
+            "        <button class=\"btn\" onclick=\"exportPDF()\">Print / Save PDF</button>\n",
         );
         html.push_str(
             "        <button class=\"btn\" onclick=\"toggleTheme()\">Toggle Theme</button>\n",
@@ -454,11 +551,11 @@ impl SchemaVisualizer {
         for table in &self.tables {
             html.push_str(&format!(
                 "            <div class=\"table-card\" data-table-name=\"{}\">\n",
-                table.name
+                escape_html(&table.name)
             ));
             html.push_str(&format!(
                 "                <div class=\"table-name\">{}</div>\n",
-                table.name
+                escape_html(&table.name)
             ));
 
             for column in &table.columns {
@@ -485,7 +582,8 @@ impl SchemaVisualizer {
                 ));
                 html.push_str(&format!(
                     "                    <strong>{}</strong>: {}\n",
-                    column.name, column.data_type
+                    escape_html(&column.name),
+                    escape_html(&column.data_type)
                 ));
                 if self.config.show_constraints {
                     let mut constraints = Vec::new();
@@ -574,13 +672,15 @@ impl SchemaVisualizer {
         html.push_str("        }\n");
         html.push_str("        \n");
         html.push_str("        // Export functions\n");
-        html.push_str("        function exportSVG() {\n");
-        html.push_str("            const svg = document.querySelector('.container').outerHTML;\n");
-        html.push_str("            const blob = new Blob([svg], { type: 'image/svg+xml' });\n");
+        html.push_str("        function exportHTML() {\n");
+        html.push_str(
+            "            const svg = '<!DOCTYPE html>' + document.documentElement.outerHTML;\n",
+        );
+        html.push_str("            const blob = new Blob([svg], { type: 'text/html' });\n");
         html.push_str("            const url = URL.createObjectURL(blob);\n");
         html.push_str("            const a = document.createElement('a');\n");
         html.push_str("            a.href = url;\n");
-        html.push_str("            a.download = 'schema.svg';\n");
+        html.push_str("            a.download = 'schema.html';\n");
         html.push_str("            a.click();\n");
         html.push_str("            URL.revokeObjectURL(url);\n");
         html.push_str("        }\n");
@@ -618,11 +718,6 @@ impl SchemaVisualizer {
         html.push_str("            isPanning = false;\n");
         html.push_str("        });\n");
         html.push_str("        \n");
-        html.push_str("        // Real-time monitoring simulation\n");
-        html.push_str("        setInterval(function() {\n");
-        html.push_str("            const timestamp = new Date().toLocaleTimeString();\n");
-        html.push_str("            document.querySelector('.header p').textContent = `Last updated: ${timestamp}`;\n");
-        html.push_str("        }, 30000); // Update every 30 seconds\n");
         html.push_str("    </script>\n");
         html.push_str("</body>\n</html>\n");
 
@@ -631,6 +726,7 @@ impl SchemaVisualizer {
 
     /// Generate PlantUML format
     pub fn generate_plantuml(&self) -> Result<String, OrmError> {
+        self.validate_diagram()?;
         let mut plantuml = String::new();
         plantuml.push_str("@startuml DatabaseSchema\n");
         plantuml.push_str("!theme plain\n");
@@ -702,27 +798,25 @@ impl SchemaVisualizer {
         })
     }
 
-    /// Export to SVG format
+    /// SVG export requires an external DOT renderer.
     pub fn export_svg(&self) -> Result<String, OrmError> {
-        // For now, return the HTML content which can be converted to SVG
-        // In a full implementation, this would use the `svg` crate to generate proper SVG
-        self.generate_html()
+        Err(OrmError::QueryError(
+            "SVG export is not implemented; render DOT externally".into(),
+        ))
     }
 
-    /// Export to PDF format
+    /// PDF export requires printing the HTML visualization.
     pub fn export_pdf(&self) -> Result<Vec<u8>, OrmError> {
-        // This is a placeholder - in a full implementation, this would use the `printpdf` crate
-        // For now, return an empty PDF structure
-        let pdf_content = b"%PDF-1.4\n1 0 obj\n<<\n/Type /Catalog\n/Pages 2 0 R\n>>\nendobj\n2 0 obj\n<<\n/Type /Pages\n/Kids [3 0 R]\n/Count 1\n>>\nendobj\n3 0 obj\n<<\n/Type /Page\n/Parent 2 0 R\n/MediaBox [0 0 612 792]\n/Contents 4 0 R\n>>\nendobj\n4 0 obj\n<<\n/Length 0\n>>\nstream\nendstream\nendobj\nxref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000204 00000 n \ntrailer\n<<\n/Size 5\n/Root 1 0 R\n>>\nstartxref\n297\n%%EOF\n";
-        Ok(pdf_content.to_vec())
+        Err(OrmError::QueryError(
+            "PDF export is not implemented; print HTML instead".into(),
+        ))
     }
 
-    /// Export to Visio-compatible format (VSDX)
+    /// Visio export is not implemented.
     pub fn export_visio(&self) -> Result<Vec<u8>, OrmError> {
-        // This is a placeholder - Visio export would require implementing the VSDX format
-        // For now, return a minimal VSDX structure
-        let vsdx_content = b"PK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00[Content_Types].xmlPK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00_rels/.relsPK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00visio/document.xmlPK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00visio/_rels/document.xml.relsPK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00visio/pages/_rels/page1.xml.relsPK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00visio/pages/page1.xmlPK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00visio/windows.xmlPK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00docProps/app.xmlPK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00docProps/core.xmlPK\x05\x06\x00\x00\x00\x00\x0b\x00\x0b\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00";
-        Ok(vsdx_content.to_vec())
+        Err(OrmError::QueryError(
+            "Visio export is not implemented".into(),
+        ))
     }
 }
 
@@ -835,5 +929,95 @@ mod tests {
         assert!(json.contains("posts"));
         assert!(json.contains("total_tables"));
         assert!(json.contains("total_relationships"));
+    }
+    #[test]
+    fn html_escapes_schema_names() {
+        let mut visualizer =
+            SchemaVisualizer::new(create_test_tables(), create_test_relationships());
+        visualizer.tables[0].name = "<script>alert(1)</script>\"".into();
+        visualizer.tables[0].columns[0].name = "<img src=x onerror=alert(1)>".into();
+        let html = visualizer.generate_html().unwrap();
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;&quot;"));
+        assert!(!html.contains("<img src=x"));
+        visualizer.config.theme.background_color = "</style><script>alert(1)</script>".into();
+        assert!(visualizer.generate_html().is_err());
+    }
+
+    #[tokio::test]
+    async fn zero_monitoring_interval_returns_error() {
+        let monitor = SchemaMonitor::new(MonitoringConfig {
+            check_interval_seconds: 0,
+            ..MonitoringConfig::default()
+        });
+        assert!(monitor.start_monitoring("", |_| {}).await.is_err());
+        assert!(!monitor.is_monitoring());
+    }
+
+    #[test]
+    fn unsupported_exports_fail_explicitly() {
+        let visualizer = SchemaVisualizer::new(create_test_tables(), vec![]);
+        assert!(visualizer.export_svg().is_err());
+        assert!(visualizer.export_pdf().is_err());
+        assert!(visualizer.export_visio().is_err());
+        assert!(visualizer
+            .generate_mermaid()
+            .unwrap()
+            .contains("INTEGER id PK \"NOT NULL\""));
+    }
+    #[test]
+    fn diagrams_reject_structural_identifiers() {
+        for name in [
+            "quoted\"name",
+            "with space",
+            "注入",
+            "\n!include other.puml",
+            "table}",
+        ] {
+            let mut tables = create_test_tables();
+            tables[0].name = name.into();
+            let visualizer = SchemaVisualizer::new(tables, vec![]);
+            assert!(visualizer.generate_dot().is_err());
+            assert!(visualizer.generate_mermaid().is_err());
+            assert!(visualizer.generate_plantuml().is_err());
+            assert!(visualizer.generate_html().is_ok());
+        }
+    }
+    #[tokio::test]
+    async fn monitor_restart_does_not_revive_old_task() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let old_events = Arc::new(AtomicUsize::new(0));
+        let new_events = Arc::new(AtomicUsize::new(0));
+        let monitor = SchemaMonitor::new(MonitoringConfig {
+            check_interval_seconds: 1,
+            ..MonitoringConfig::default()
+        });
+        let events = Arc::clone(&old_events);
+        monitor
+            .start_monitoring("", move |_| {
+                events.fetch_add(1, Ordering::SeqCst);
+            })
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while old_events.load(Ordering::SeqCst) == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        monitor.stop_monitoring();
+        let stopped_count = old_events.load(Ordering::SeqCst);
+        let events = Arc::clone(&new_events);
+        monitor
+            .start_monitoring("", move |_| {
+                events.fetch_add(1, Ordering::SeqCst);
+            })
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        monitor.stop_monitoring();
+        assert_eq!(old_events.load(Ordering::SeqCst), stopped_count);
+        assert!(new_events.load(Ordering::SeqCst) >= 2);
+        assert!(!monitor.is_monitoring());
     }
 }

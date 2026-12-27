@@ -1,5 +1,6 @@
-use std::marker::PhantomData;
+use crate::crud::quote_identifier;
 use std::fmt;
+use std::marker::PhantomData;
 use tokio_postgres::types::ToSql;
 
 pub trait Model {
@@ -59,11 +60,17 @@ pub struct Select<T: Model> {
     _phantom: PhantomData<T>,
 }
 
+impl<T: Model> Default for Select<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T: Model> Select<T> {
     pub fn new() -> Self {
         Select {
             fields: vec!["*".to_string()],
-            table: T::table_name().to_string(),
+            table: quote_identifier(T::table_name()),
             joins: Vec::new(),
             conditions: Vec::new(),
             order_by: Vec::new(),
@@ -79,15 +86,20 @@ impl<T: Model> Select<T> {
     pub fn select(mut self, fields: &[&str]) -> Self {
         for field in fields {
             if !T::columns().contains(field) {
-                panic!("Field '{}' does not exist in table '{}'", field, T::table_name());
+                panic!(
+                    "Field '{}' does not exist in table '{}'",
+                    field,
+                    T::table_name()
+                );
             }
         }
-        self.fields = fields.iter().map(|&s| s.to_string()).collect();
+        self.fields = fields.iter().map(|s| quote_identifier(s)).collect();
         self
     }
 
     pub fn join(mut self, join_type: JoinType, table: &str, condition: &str) -> Self {
-        self.joins.push((join_type, table.to_string(), condition.to_string()));
+        self.joins
+            .push((join_type, table.to_string(), condition.to_string()));
         self
     }
 
@@ -98,20 +110,30 @@ impl<T: Model> Select<T> {
 
     pub fn order_by(mut self, field: &str, asc: bool) -> Self {
         if !T::columns().contains(&field) {
-            panic!("Field '{}' does not exist in table '{}'", field, T::table_name());
+            panic!(
+                "Field '{}' does not exist in table '{}'",
+                field,
+                T::table_name()
+            );
         }
         let direction = if asc { "ASC" } else { "DESC" };
-        self.order_by.push(format!("{} {}", field, direction));
+        self.order_by
+            .push(format!("{} {}", quote_identifier(field), direction));
         self
     }
 
     pub fn group_by(mut self, fields: &[&str]) -> Self {
         for field in fields {
             if !T::columns().contains(field) {
-                panic!("Field '{}' does not exist in table '{}'", field, T::table_name());
+                panic!(
+                    "Field '{}' does not exist in table '{}'",
+                    field,
+                    T::table_name()
+                );
             }
         }
-        self.group_by.extend(fields.iter().map(|&s| s.to_string()));
+        self.group_by
+            .extend(fields.iter().map(|s| quote_identifier(s)));
         self
     }
 
@@ -130,14 +152,31 @@ impl<T: Model> Select<T> {
         self
     }
 
-    pub fn aggregate(mut self, function: AggregateFunction, field: &str, alias: Option<&str>) -> Self {
+    pub fn aggregate(
+        mut self,
+        function: AggregateFunction,
+        field: &str,
+        alias: Option<&str>,
+    ) -> Self {
         if !T::columns().contains(&field) {
-            panic!("Field '{}' does not exist in table '{}'", field, T::table_name());
+            panic!(
+                "Field '{}' does not exist in table '{}'",
+                field,
+                T::table_name()
+            );
         }
         let agg_field = match alias {
-            Some(a) => format!("{}({}) AS {}", function, field, a),
-            None => format!("{}({})", function, field),
+            Some(a) => format!(
+                "{}({}) AS {}",
+                function,
+                quote_identifier(field),
+                quote_identifier(a)
+            ),
+            None => format!("{}({})", function, quote_identifier(field)),
         };
+        if self.fields == ["*"] {
+            self.fields.clear();
+        }
         self.fields.push(agg_field);
         self
     }
@@ -208,6 +247,18 @@ mod tests {
     }
 
     #[test]
+    fn aggregate_replaces_implicit_star() {
+        let builder = QueryBuilder::select::<TestModel>().aggregate(
+            AggregateFunction::Count,
+            "id",
+            Some("count"),
+        );
+        assert_eq!(
+            builder.build().0,
+            r#"SELECT COUNT("id") AS "count" FROM "users""#
+        );
+    }
+    #[test]
     fn test_select_query_builder() {
         let query_builder = QueryBuilder::select::<TestModel>()
             .select(&["name", "email"])
@@ -226,8 +277,8 @@ mod tests {
 
         assert_eq!(
             query,
-            "SELECT name, email, COUNT(id) AS user_count FROM users INNER JOIN orders ON users.id = orders.user_id WHERE age > $1 GROUP BY name, email HAVING COUNT(orders.id) > $2 ORDER BY name ASC LIMIT 10 OFFSET 5"
+            r#"SELECT "name", "email", COUNT("id") AS "user_count" FROM "users" INNER JOIN orders ON users.id = orders.user_id WHERE age > $1 GROUP BY "name", "email" HAVING COUNT(orders.id) > $2 ORDER BY "name" ASC LIMIT 10 OFFSET 5"#
         );
         assert_eq!(params.len(), 2);
-    }   
+    }
 }

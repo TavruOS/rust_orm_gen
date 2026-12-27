@@ -11,7 +11,13 @@ pub struct Relationship {
     pub related_table: String,
 }
 impl Relationship {
-    pub fn new(relation_type: RelationType, foreign_key: &str, related_table: &str) -> Box<dyn Any> {
+    // Preserve the existing type-erased constructor used by HasRelationships.
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new(
+        relation_type: RelationType,
+        foreign_key: &str,
+        related_table: &str,
+    ) -> Box<dyn Any> {
         Box::new(Self {
             relation_type,
             foreign_key: foreign_key.to_string(),

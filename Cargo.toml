@@ -3,15 +3,15 @@ name = "rust_orm_gen"
 version = "0.3.1"
 authors = ["Tom Blanchard tomblanchard312@gmail.com"]
 edition = "2021"
-description = "A comprehensive Rust ORM generator with schema visualization, real-time monitoring, and multiple output formats"
+description = "PostgreSQL schema discovery, Rust model and CRUD scaffolding, and schema visualization"
 license = "MIT"
 repository = "https://github.com/TavruOS/rust_orm_gen"
-homepage = "https://github.com/TavruOS/rust_orm_gen"
+homepage = "https://tavruos.github.io/rust_orm_gen/"
 readme = "Readme.md"
 
 [dependencies]
 tokio = { version = "1", features = ["full"] }
-tokio-postgres = "0.7.18"
+tokio-postgres = { version = "0.7.18", features = ["with-chrono-0_4", "with-uuid-1", "with-serde_json-1"] }
 dotenv = "0.15"
 log = "0.4"
 env_logger = "0.11"
@@ -20,6 +20,6 @@ chrono = { version = "0.4", features = ["serde"] }
 convert_case = "0.4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-uuid = "1.0"
+uuid = { version = "1.0", features = ["serde"] }
 bigdecimal = "0.2"
 mockall = "0.11.3"

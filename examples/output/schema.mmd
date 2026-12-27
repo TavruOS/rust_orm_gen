@@ -1,23 +1,23 @@
 erDiagram
     users {
-        id INTEGER PK NOT NULL
-        username VARCHAR(50) NOT NULL
-        email VARCHAR(100) NOT NULL
-        created_at TIMESTAMP NOT NULL
+        INTEGER id PK "NOT NULL"
+        VARCHAR(50) username "NOT NULL"
+        VARCHAR(100) email "NOT NULL"
+        TIMESTAMP created_at "NOT NULL"
     }
     posts {
-        id INTEGER PK NOT NULL
-        user_id INTEGER FK NOT NULL
-        title VARCHAR(200) NOT NULL
-        content TEXT
-        published_at TIMESTAMP
+        INTEGER id PK "NOT NULL"
+        INTEGER user_id FK "NOT NULL"
+        VARCHAR(200) title "NOT NULL"
+        TEXT content
+        TIMESTAMP published_at
     }
     comments {
-        id INTEGER PK NOT NULL
-        post_id INTEGER FK NOT NULL
-        user_id INTEGER FK NOT NULL
-        content TEXT NOT NULL
-        created_at TIMESTAMP NOT NULL
+        INTEGER id PK "NOT NULL"
+        INTEGER post_id FK "NOT NULL"
+        INTEGER user_id FK "NOT NULL"
+        TEXT content "NOT NULL"
+        TIMESTAMP created_at "NOT NULL"
     }
     posts ||--o{ users : "CASCADE:CASCADE"
     comments ||--o{ posts : "CASCADE:CASCADE"

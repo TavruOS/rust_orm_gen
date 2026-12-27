@@ -52,7 +52,7 @@ const FKS: &str = r#"
 SELECT c.conname::text,n.nspname::text,t.relname::text,rn.nspname::text,rt.relname::text,
  ARRAY(SELECT a.attname::text FROM unnest(c.conkey) WITH ORDINALITY k(attnum,ord) JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.attnum ORDER BY k.ord),
  ARRAY(SELECT a.attname::text FROM unnest(c.confkey) WITH ORDINALITY k(attnum,ord) JOIN pg_attribute a ON a.attrelid=rt.oid AND a.attnum=k.attnum ORDER BY k.ord),
- ARRAY(SELECT NOT a.attnotnull FROM unnest(c.conkey) WITH ORDINALITY k(attnum,ord) JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.attnum ORDER BY k.ord),
+ ARRAY(SELECT NOT (a.attnotnull OR ty.typnotnull) FROM unnest(c.conkey) WITH ORDINALITY k(attnum,ord) JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.attnum JOIN pg_type ty ON ty.oid=a.atttypid ORDER BY k.ord),
  c.convalidated,COALESCE((to_jsonb(c)->>'conenforced')::boolean,true),c.condeferrable,c.condeferred,c.confupdtype::text,c.confdeltype::text
 FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace
 JOIN pg_class rt ON rt.oid=c.confrelid JOIN pg_namespace rn ON rn.oid=rt.relnamespace

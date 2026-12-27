@@ -1,155 +1,97 @@
 # rust_orm_gen
 
-![Rust](https://img.shields.io/badge/rust-%23000000.svg?style=for-the-badge&logo=rust&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![GitHub issues](https://img.shields.io/github/issues/tomblanchard312/rust_orm_gen)](https://github.com/tomblanchard312/rust_orm_gen/issues)
-[![GitHub stars](https://img.shields.io/github/stars/tomblanchard312/rust_orm_gen)](https://github.com/tomblanchard312/rust_orm_gen/stargazers)
-[![ReadMe](https://img.shields.io/badge/ReadMe-018EF5?logo=readme&logoColor=fff)](https://github.com/tomblanchard312/rust_orm_gen/readme.md)
-[![Read the Docs](https://img.shields.io/badge/Read%20the%20Docs-8CA1AF?logo=readthedocs&logoColor=fff)](https://github.com/tomblanchard312/rust_orm_gen/documentation/rust_orm_gen_documentation.pdf)
+[![Rust and PostgreSQL](https://github.com/TavruOS/rust_orm_gen/actions/workflows/ci.yml/badge.svg)](https://github.com/TavruOS/rust_orm_gen/actions/workflows/ci.yml)
 
-**rust_orm_gen** is a Rust library designed to reverse engineer PostgreSQL databases and automatically generate Rust structs, CRUD operations, and manage database migrations. This tool simplifies the process of interacting with a PostgreSQL database in Rust, ensuring that your code is clean, maintainable, and efficient.
+Reverse engineer PostgreSQL tables into Rust structs and parameterized CRUD scaffolding. Inspect catalog-declared relationships and generate schema diagrams.
 
-## Features
+[Project site](https://tavruos.github.io/rust_orm_gen/) · [Development](DEVELOPMENT_SETUP.md) · [Visualization](VISUALIZATION_GUIDE.md) · [Review findings](REVIEW.md)
 
-- Reverse engineer PostgreSQL databases.
-- Automatically generate Rust structs.
-- Create CRUD operations for each table.
-- Handle database migrations and schema changes.
-- Define and validate relationships between tables.
-- Build and execute complex SQL queries programmatically.
-- Validate data models against database constraints.
+## Quick start
 
-## Installation
+Use current stable Rust and a trusted local development PostgreSQL connection:
 
-To install rust_orm_gen, add it to your Rust project by modifying your `Cargo.toml` file:
+```sh
+git clone https://github.com/TavruOS/rust_orm_gen.git
+cd rust_orm_gen
+export DATABASE_URL='postgres://localhost/mydb'
+cargo run -- generate-schema "$DATABASE_URL"
+```
+
+`generate-schema` prints structs to standard output. It does not create files or apply schema changes. Bundled connection helpers use `NoTls`; they do not provide encrypted or verified remote connections. For verified TLS, establish your own connection and pass the client to the discovery API.
+
+## Generate model and CRUD files
+
+Add these dependencies to your application:
 
 ```toml
 [dependencies]
-rust_orm_gen = { git = "https://github.com/tomblanchard312/rust_orm_gen.git" }
-tokio = { version = "1", features = ["full"] }
-dotenv = "0.15.0"
-
-## Configuration
- 
- Ensure your .env file is correctly configured with the database URL:
- 
- ```text
- DATABASE_URL=postgres://user:password@localhost/mydb
- ```
-
- Replace user, password, and mydb with your actual PostgreSQL credentials and database name.
-
-## Usage
-
-1. Initialize the Database Context:
+rust_orm_gen = { git = "https://github.com/TavruOS/rust_orm_gen.git" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio-postgres = { version = "0.7.18", features = ["with-chrono-0_4", "with-uuid-1", "with-serde_json-1"] }
+serde = { version = "1", features = ["derive"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["serde"] }
+serde_json = "1"
+```
 
 ```rust
-mod context;
-mod metadata;
-mod generator;
-mod crud;
-mod db;
-mod migrations;
-mod relationships;
-mod query_builder;
-mod validation;
-
-use crate::context::DbContext;
-use dotenv::dotenv;
-use std::env;
+use rust_orm_gen::context::DbContext;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    dotenv().ok();
-    let database_url = env::var("DATABASE_URL")?;
-    let db_context = DbContext::new(&database_url).await?;
-    db_context.reverse_engineer("db").await?;
-    Ok(())
-}
-
-```
-
-2. Run the program:
-
-```sh
-cargo run
-```
-
-# Include in your code as a crate
-
-In your Cargo.toml file add the following:
-
-```text
-[dependencies]
-rust_orm_gen = "0.1.0"
-```
-
-Add the connection to the Postgresql database in your .env file:
-
-```text
-DATABASE_URL=postgres://postgres:yourpassword@localhost/yourdatabase
-```
-
-To use the library in your code, import the library in your main.rs file:
-
-```rust
-mod db {
-    pub mod users;
-    pub mod users_crud;
-}
-
-use db::users::Users;
-use db::users_crud::{create_users, get_users, update_users, delete_users};
-use tokio_postgres::Client;
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    dotenv().ok();
-    let database_url = env::var("DATABASE_URL").expect("DATABASE_URL must be set");
-    let (client, connection) = tokio_postgres::connect(database_url, tokio_postgres::NoTls).await?;
-
-    tokio::spawn(async move {
-        if let Err(e) = connection.await {
-            eprintln!("connection error: {}", e);
-        }
-    });
-
-    // Example usage of generated ORM code
-    let new_user = Users {
-        id: 1,
-        first_name: "John".to_string(),
-        last_name: "Doe".to_string(),
-    };
-
-    let created_user = create_users(&client, &new_user).await?;
-    println!("Created user: {:?}", created_user);
-
-    let fetched_user = get_users(&client, 1).await?;
-    println!("Fetched user: {:?}", fetched_user);
-
+    let url = std::env::var("DATABASE_URL")?;
+    let context = DbContext::new(&url).await?;
+    context.reverse_engineer("src/db", "Your Name", "https://github.com/you/project").await?;
     Ok(())
 }
 ```
 
-## Documentation
+Output contains sibling files such as `users.rs` and `users_crud.rs`. Declare `pub mod users;` and `pub mod users_crud;` in `src/db/mod.rs`, then `mod db;` in your application. Generated create/list functions use quoted public-schema identifiers and bound values. Get/update/delete are emitted only for a confirmed single-column primary key named `id`. Missing rows and decoding failures return errors; delete reports whether a row was removed. Low-level `generate_crud_operations` has no key metadata, so it emits only create/list.
 
- Detailed documentation for rust_orm_gen can be found in the documentation folder at the project root. The main documentation file is named "rust_orm_gen_documentation.pdf".
+Generation overwrites matching output files. Keep generated output separate from hand-maintained code and review it before use. Insert supplies every field, including serial/defaulted columns; defaults are not automatically applied.
 
-Changes
-version 0.1.2: Added better error handling and the ability to call from the command-line for integration with VSCode extension.
-version 0.1.2: Introduced features for handling database migrations, relationships, and complex query building.
+## Supported generation scope
 
-Example code:
+Generation handles base tables in `public`. Nullable columns become `Option<T>`; `metadata::get_columns` encodes nullable types with a `?` suffix for the generator.
+
+| PostgreSQL | Rust |
+| --- | --- |
+| smallint / integer / bigint | i16 / i32 / i64 |
+| boolean | bool |
+| text / character varying / character | String |
+| real / double precision | f32 / f64 |
+| date | chrono::NaiveDate |
+| time without time zone | chrono::NaiveTime |
+| timestamp without time zone | chrono::NaiveDateTime |
+| timestamp with time zone | chrono::DateTime&lt;chrono::Utc&gt; |
+| uuid | uuid::Uuid |
+| json / jsonb | serde_json::Value |
+| bytea | Vec&lt;u8&gt; |
+
+Introspection rejects unsupported codecs (including numeric, arrays, enums, and custom types), generated columns, and identity-always columns. Complex keys do not receive keyed CRUD. Normalized filename and field collisions are rejected.
+
+## Discover relationships
+
+`discovery::discover(&mut client, &schemas).await` reads declared foreign keys and primary/unique indexes in a read-only transaction. It preserves schema names, composite column order, nullability, validation/enforcement state, deferral, and update/delete rules. The caller owns connection and TLS policy. It does not read row data, generate files, or apply migrations. Select schemas explicitly. See [integration tests](tests/discovery_postgres.rs) for examples.
+
+## Migrations and queries
+
+`migrations::run_migrations(&mut client, &migrations).await` applies pending `Migration.up` SQL in slice order inside one transaction. It serializes runners with an advisory lock and records versions in `public.migrations`. Failure rolls back the batch and version records. Automatic `down` migrations are not implemented. SQL must be trusted and transaction-compatible; do not include transaction-control statements.
+
+The `migrate` binary branch contains an empty migration list and only initializes bookkeeping. Define application migrations through the library API.
+
+The SELECT builder requires a `query_builder::Model` implementation. Raw WHERE, HAVING, and join conditions are developer-provided SQL; never interpolate untrusted input. Use `bind_param` with PostgreSQL placeholders. Keep the builder in a variable while using references from `build()`.
+
+## Visualization and tests
+
+`cargo run --example visualization_example` generates HTML, JSON, DOT, Mermaid, and PlantUML from sample metadata. SVG/PDF/Visio exports return unsupported errors. Convert DOT externally or print HTML to PDF. Monitoring is a heartbeat simulation, not database change detection.
 
 ```sh
- rust_orm_gen "postgres://postgres:password@localhost:5432/yourdb" "C:\GitProjects\rust\rustsample\db"
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
 ```
 
-This example will output all of the database structs and methods to the db folder in your project.
+Database tests are ignored by default. Run only against a disposable database; fixtures create/drop schemas, tables, and a test role. See [development setup](DEVELOPMENT_SETUP.md). CI exercises PostgreSQL 16, 17, and 18.
 
-## PostgreSQL relationship discovery (0.3)
-
-`discovery::discover(&mut client, &schemas).await` reads catalog-declared foreign keys and primary/unique indexes in a read-only transaction. It preserves schemas, composite column ordering, nullable keys, validation/enforcement state and update/delete rules. The caller owns the connection and TLS policy. No row data, generated code, migrations or writes are involved. See `tests/discovery_postgres.rs` for a Docker-backed example.
-
-License: MIT, as stated in LICENSE and Cargo.toml. The prior inconsistent custom Apache-style LICENSE was replaced with MIT at the repository owner’s direction.
+MIT. Created by Tom Blanchard. See [LICENSE](LICENSE). The PDF and dated package notes are historical; use this guide for current APIs and limitations.

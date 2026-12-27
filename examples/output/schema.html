@@ -28,8 +28,8 @@
 <body>
     <div class="controls">
         <input type="text" class="search" id="searchInput" placeholder="Search tables...">
-        <button class="btn" onclick="exportSVG()">Export SVG</button>
-        <button class="btn" onclick="exportPDF()">Export PDF</button>
+        <button class="btn" onclick="exportHTML()">Download HTML</button>
+        <button class="btn" onclick="exportPDF()">Print / Save PDF</button>
         <button class="btn" onclick="toggleTheme()">Toggle Theme</button>
     </div>
     <div class="zoom-controls">
@@ -40,7 +40,7 @@
     <div class="container">
         <div class="header">
             <h1>Database Schema Visualization</h1>
-            <p>Generated on 2025-08-27 19:16:10 UTC</p>
+            <p>Generated on 2026-12-27 14:52:26 UTC</p>
         </div>
         <div class="table-container" id="tableContainer">
             <div class="table-card" data-table-name="users">
@@ -162,13 +162,13 @@
         }
         
         // Export functions
-        function exportSVG() {
-            const svg = document.querySelector('.container').outerHTML;
-            const blob = new Blob([svg], { type: 'image/svg+xml' });
+        function exportHTML() {
+            const svg = '<!DOCTYPE html>' + document.documentElement.outerHTML;
+            const blob = new Blob([svg], { type: 'text/html' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = 'schema.svg';
+            a.download = 'schema.html';
             a.click();
             URL.revokeObjectURL(url);
         }
@@ -206,11 +206,6 @@
             isPanning = false;
         });
         
-        // Real-time monitoring simulation
-        setInterval(function() {
-            const timestamp = new Date().toLocaleTimeString();
-            document.querySelector('.header p').textContent = `Last updated: ${timestamp}`;
-        }, 30000); // Update every 30 seconds
     </script>
 </body>
 </html>

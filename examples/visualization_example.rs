@@ -1,7 +1,6 @@
 use rust_orm_gen::{
-    SchemaVisualizer, 
-    SchemaMonitor,
-    visualization::{Table, Column, Relationship, Theme, MonitoringConfig}
+    visualization::{Column, MonitoringConfig, Relationship, Table, Theme},
+    SchemaMonitor, SchemaVisualizer,
 };
 use std::error::Error;
 
@@ -26,12 +25,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         font_size: 16,
     };
 
-    let visualizer = SchemaVisualizer::new(tables.clone(), relationships.clone())
-        .with_theme(custom_theme);
+    let visualizer =
+        SchemaVisualizer::new(tables.clone(), relationships.clone()).with_theme(custom_theme);
 
     // Generate all visualization formats
     println!("\n📊 Generating visualizations...");
-    
+
     let output_dir = "examples/output";
     std::fs::create_dir_all(output_dir)?;
 
@@ -56,24 +55,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     std::fs::write(format!("{}/schema.json", output_dir), json_content)?;
     println!("✅ Generated JSON schema");
 
-    // Generate export formats
-    println!("\n📤 Generating export formats...");
-    
-    let svg_content = visualizer.export_svg()?;
-    std::fs::write(format!("{}/schema.svg", output_dir), svg_content)?;
-    println!("✅ Generated SVG export");
+    println!("SVG/PDF/Visio exports are not implemented; render DOT or print HTML externally.");
+    println!("Demonstrating simulated monitoring heartbeats (no database comparison).");
 
-    let pdf_content = visualizer.export_pdf()?;
-    std::fs::write(format!("{}/schema.pdf", output_dir), pdf_content)?;
-    println!("✅ Generated PDF export");
-
-    let visio_content = visualizer.export_visio()?;
-    std::fs::write(format!("{}/schema.vsdx", output_dir), visio_content)?;
-    println!("✅ Generated Visio export");
-
-    // Demonstrate real-time monitoring
-    println!("\n🔍 Setting up real-time schema monitoring...");
-    
     let monitoring_config = MonitoringConfig {
         check_interval_seconds: 10,
         enable_notifications: true,
@@ -84,19 +68,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let monitor = SchemaMonitor::new(monitoring_config);
-    
-    // Start monitoring with a callback
-    monitor.start_monitoring("postgres://localhost/test", |event| {
-        println!("📡 Schema change detected: {} - {}", 
-            event.event_type, event.change_description);
-    }).await?;
 
-    println!("✅ Schema monitoring started (checking every 10 seconds)");
-    println!("   Press Ctrl+C to stop monitoring...");
+    // Start monitoring with a callback
+    monitor
+        .start_monitoring("postgres://localhost/test", |event| {
+            println!(
+                "Simulated heartbeat: {} - {}",
+                event.event_type, event.change_description
+            );
+        })
+        .await?;
+
+    println!("Simulated heartbeat started (every 10 seconds; no database checks)");
+    println!("   Demonstration stops automatically after 15 seconds.");
 
     // Simulate some monitoring time
     tokio::time::sleep(tokio::time::Duration::from_secs(15)).await;
-    
+
     // Stop monitoring
     monitor.stop_monitoring();
     println!("✅ Schema monitoring stopped");
@@ -105,12 +93,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let change_history = monitor.get_change_history();
     println!("\n📋 Monitoring Results:");
     println!("   Total events captured: {}", change_history.len());
-    
+
     for event in change_history.iter().take(5) {
-        println!("   - {}: {} ({})", 
+        println!(
+            "   - {}: {} ({})",
             event.timestamp.format("%H:%M:%S"),
             event.change_description,
-            event.severity);
+            event.severity
+        );
     }
 
     println!("\n🎉 All visualizations generated successfully!");
@@ -121,9 +111,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     println!("   • schema.html (Interactive HTML)");
     println!("   • schema.puml (PlantUML)");
     println!("   • schema.json (JSON Schema)");
-    println!("   • schema.svg (SVG Export)");
-    println!("   • schema.pdf (PDF Export)");
-    println!("   • schema.vsdx (Visio Export)");
 
     Ok(())
 }

@@ -1,3 +1,5 @@
+> Historical note (2025): versions and verification claims below are not current guarantees. See [Cargo.lock](Cargo.lock) and [Readme.md](Readme.md). This review did not perform a full dependency vulnerability audit.
+
 # Security Advisory: atty Dependency Vulnerability
 
 ## 🚨 Vulnerability Summary

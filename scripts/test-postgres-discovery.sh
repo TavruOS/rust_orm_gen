@@ -11,4 +11,6 @@ done
 if [[ "$ready" != true ]]; then echo 'Fixture did not become ready' >&2; exit 1; fi
 binding=$(docker port "$container" 5432/tcp)
 port=${binding##*:}
-TEST_DATABASE_URL="postgres://postgres:orm_fixture_only@127.0.0.1:$port/postgres" cargo test --test discovery_postgres -- --ignored
+export TEST_DATABASE_URL="postgres://postgres:orm_fixture_only@127.0.0.1:$port/postgres"
+export DATABASE_URL="$TEST_DATABASE_URL"
+cargo test --locked --all-targets -- --ignored --test-threads=1

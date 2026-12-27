@@ -7,6 +7,16 @@ pub struct Cache<K, V> {
     store: Arc<RwLock<HashMap<K, V>>>,
 }
 
+impl<K, V> Default for Cache<K, V>
+where
+    K: Eq + Hash + Clone,
+    V: Clone,
+{
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<K, V> Cache<K, V>
 where
     K: Eq + Hash + Clone,
