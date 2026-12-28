@@ -7,6 +7,7 @@
 - [Visualization](VISUALIZATION_GUIDE.md)
 - [Examples](examples/README.md)
 - [Current release changes](CHANGELOG.md)
+- [Automated releases and Trusted Publishing](RELEASING.md)
 - [User evaluation](USER_EVALUATION.md)
 - [Historical review findings](REVIEW.md)
 - [License](LICENSE)

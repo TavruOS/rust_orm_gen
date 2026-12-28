@@ -26,4 +26,4 @@ cargo test --locked --all-targets -- --ignored --test-threads=1
 
 CI exercises PostgreSQL 16, 17, and 18 with the same private-CA fixtures. Other platforms need separate qualification. See [examples](examples/README.md) for the runnable application and [user evaluation](USER_EVALUATION.md) for adoption validation.
 
-GitHub Pages publishes main:/docs. Preview docs/ with a static HTTP server. Publication of the crates.io package requires Cargo authentication separately.
+GitHub Pages publishes main:/docs. Preview docs/ with a static HTTP server. Version tags publish through [Trusted Publishing](RELEASING.md); manual Release runs verify the setup without publishing.

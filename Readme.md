@@ -4,7 +4,7 @@
 
 Generate readable Rust models and CRUD functions from an existing PostgreSQL database, with no additional ORM runtime dependency. Output uses `tokio-postgres`, Serde, and ordinary Rust codec crates. You own the generated source.
 
-[Project site](https://tavruos.github.io/rust_orm_gen/) · [Demo](examples/README.md) · [Development](DEVELOPMENT_SETUP.md) · [0.4 changes](CHANGELOG.md)
+[Project site](https://tavruos.github.io/rust_orm_gen/) · [Demo](examples/README.md) · [Development](DEVELOPMENT_SETUP.md) · [0.4 changes](CHANGELOG.md) · [Releasing](RELEASING.md)
 
 ## Generate code with one command
 
