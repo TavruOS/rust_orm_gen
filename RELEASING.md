@@ -71,3 +71,15 @@ Rerun the failed workflow. If the crate is already published, the workflow downl
 An existing public GitHub release is preserved, including any manually edited notes. An existing draft requires manual review before publication. HTTP errors other than a missing registry version fail the job rather than being treated as permission to publish.
 
 Do not move an already published version tag or attempt to replace an immutable crates.io version. Fix source/package issues in a new version.
+
+## Native packages and Marketplace publication
+
+Stable version tags build native CLI ZIP archives and bundled VSIX packages for Linux x64, Windows x64, macOS Intel, and macOS Apple Silicon. Native runners verify CLI help/version, then extract and run the executable embedded in each VSIX and verify its checksum. These builds must succeed before registry publication. The GitHub release includes the packages and SHA256SUMS files. Crate and extension versions must match.
+
+Marketplace publication uses `.github/workflows/marketplace.yml` and `vsce publish --oidc`. A Marketplace publisher administrator registers a Trusted Publishing policy for repository owner `TavruOS`, repository `rust_orm_gen`, workflow `marketplace.yml`. Run it against an existing public stable release:
+
+```sh
+gh workflow run marketplace.yml --repo TavruOS/rust_orm_gen --ref main -f tag=v0.5.0
+```
+
+The workflow checks tag/version, release status, the exact platform set, checksums, VSIX identity, and presence of native executables before publication. It downloads existing release packages instead of rebuilding them. No PAT or Azure subscription is required. Marketplace publisher registration and its Publisher Agreement must be completed by the account owner before first publication.

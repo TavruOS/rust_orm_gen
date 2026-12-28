@@ -2,7 +2,7 @@
   "name": "rust-orm-designer",
   "displayName": "Rust ORM Designer",
   "description": "Explore PostgreSQL schemas, design additions, preview migration SQL, and generate plain Rust models.",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "publisher": "TavruOS",
   "engines": {
     "vscode": "^1.90.0",
@@ -40,9 +40,9 @@
       "properties": {
         "rustOrmDesigner.cliPath": {
           "type": "string",
-          "default": "rust_orm_gen",
+          "default": "",
           "scope": "machine",
-          "description": "Path to a rust_orm_gen binary with the inspect command (build from this repository until the next CLI release)."
+          "description": "Optional CLI override. Leave empty to use the prebuilt CLI bundled with the platform-specific extension."
         }
       }
     }

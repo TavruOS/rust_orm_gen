@@ -8,10 +8,10 @@ Generate readable Rust models and CRUD functions from an existing PostgreSQL dat
 
 ## Generate code with one command
 
-Install the published **0.4.1** release from [crates.io](https://crates.io/crates/rust_orm_gen/0.4.1):
+Install the published **0.5.0** release from [crates.io](https://crates.io/crates/rust_orm_gen/0.5.0):
 
 ```sh
-cargo install rust_orm_gen --version 0.4.1 --locked
+cargo install rust_orm_gen --version 0.5.0 --locked
 export DATABASE_URL='postgres://user:password@localhost/mydb?sslmode=disable'
 rust_orm_gen generate --output src/db
 ```
@@ -29,11 +29,11 @@ System trust and hostname verification remain enabled. The default `sslmode=pref
 
 Run `rust_orm_gen --help` for all options. One schema is selected per run, defaulting to `public`; repeat `--table` to limit tables. Introspection requires schema usage and table SELECT permissions, and does not read application rows or modify the database.
 
-## VS Code visual designer (development preview)
+## VS Code visual designer
 
 The [VS Code extension](vscode/README.md) displays PostgreSQL tables, keys, and relationships on a draggable canvas. Create new tables, add columns and relationships, save local designs, preview additive migration SQL, and generate Rust from selected live tables. Connection credentials stay in the extension host and can be remembered in VS Code secret storage. Migration SQL is reviewed and applied outside the designer.
 
-The designer requires the development CLI's new `inspect` command; the published 0.4.1 CLI does not include it. Follow the [source build and VSIX installation instructions](vscode/README.md). No Marketplace publication is available yet.
+Install the matching platform VSIX from the [0.5.0 GitHub release](https://github.com/TavruOS/rust_orm_gen/releases/tag/v0.5.0). It includes a prebuilt CLI, so Rust and a source checkout are not required. Standalone CLI archives are available there too. See the [extension installation guide](vscode/README.md) for supported platforms and usage. Marketplace identifier: `TavruOS.rust-orm-designer`.
 
 ## Use the output
 

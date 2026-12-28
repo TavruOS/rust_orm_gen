@@ -98,7 +98,9 @@ function harness() {
           ? { execFile: fakeExec }
           : name === "../media/model"
             ? model
-            : require(name),
+            : name === "./cli"
+              ? require("../src/cli")
+              : require(name),
   };
   vm.runInNewContext(
     fs.readFileSync(path.join(__dirname, "../src/extension.js"), "utf8"),

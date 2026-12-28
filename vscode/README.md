@@ -4,26 +4,21 @@ Explore a PostgreSQL schema, design additions visually, review migration SQL, an
 
 ![Rust ORM Designer with tables, foreign keys, and a new payment table](images/designer.png)
 
-## Install the development preview
+## Install
 
-The extension is packaged as a VSIX. It requires VS Code 1.90 or newer and the development `rust_orm_gen` CLI with the new `inspect` command. **The crates.io 0.4.1 binary does not have that command.** Build this checkout first:
+Download the VSIX matching your platform from the [0.5.0 release](https://github.com/TavruOS/rust_orm_gen/releases/tag/v0.5.0), then use **Extensions: Install from VSIX** in VS Code. The Marketplace identifier is `TavruOS.rust-orm-designer`.
+
+Each platform package includes the prebuilt 0.5.0 CLI. Rust, Cargo, and a source checkout are not needed. Leave **Rust ORM Designer: Cli Path** empty to use the bundled executable. Open a trusted workspace and run **Rust ORM: Open Visual Designer** from the Command Palette.
+
+Supported packages: Linux x64 (glibc 2.35+ and OpenSSL 3), Windows x64, macOS Intel, and macOS Apple Silicon. VS Code 1.90 or newer is required. Browser-only workspaces and Alpine Linux are unsupported. For Remote SSH or containers, install the extension on the workspace host; it uses that host's platform package.
+
+To use the CLI separately, download its platform ZIP and checksum from the same release, extract it, and place the executable on your PATH. With Rust installed, the registry alternative is:
 
 ```sh
-cargo build --release --locked
+cargo install rust_orm_gen --version 0.5.0 --locked
 ```
 
-Install a VSIX downloaded from the `rust-orm-designer-vsix` artifact of a successful repository Actions run, or package it locally using Node.js 24.5 or newer:
-
-```sh
-cd vscode
-npm ci --ignore-scripts
-npm run package
-code --install-extension rust-orm-designer-0.1.0.vsix
-```
-
-Open a trusted workspace. In Settings, set **Rust ORM Designer: Cli Path** to the absolute path of this checkout's `target/release/rust_orm_gen` (or `rust_orm_gen.exe` on Windows). Use the Command Palette command **Rust ORM: Open Visual Designer**. You can also open `vscode/` in VS Code and press F5 to launch an isolated extension development host.
-
-This preview is not published on the VS Code Marketplace. The extension executes on the workspace machine in Remote SSH, containers, or Codespaces; build/install the CLI there too. Browser-only workspaces are unsupported.
+An explicit **Cli Path** overrides the bundled binary, for example when developing from a checkout or using another supported build. CLI versions before 0.5.0 lack the required `inspect` command.
 
 ## Design and explore
 
@@ -39,7 +34,7 @@ Existing columns, types, keys, indexes, and constraints are read-only in this fi
 
 ## Development and verification
 
-The extension has no runtime npm dependencies. Packaging and tests use Node.js 24.5 or newer. The minimatch override pins a patched release for the VSIX packaging tool.
+The extension has no runtime npm dependencies. For source development, build the CLI with `cargo build --locked` and set **Cli Path** to its absolute `target/debug/rust_orm_gen` path. Open `vscode/` in VS Code and press F5 to launch an isolated extension development host. Packaging and tests use Node.js 24.5 or newer. The minimatch override pins a patched release for the VSIX packaging tool.
 
 ```sh
 npm ci --ignore-scripts

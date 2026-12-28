@@ -51,8 +51,15 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-  publish:
+  packages:
     needs: [prepare, test]
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/packages.yml
+    permissions:
+      contents: read
+  publish:
+    if: always() && needs.prepare.result == 'success' && needs.test.result == 'success' && (needs.packages.result == 'success' || github.event_name == 'workflow_dispatch')
+    needs: [prepare, test, packages]
     runs-on: ubuntu-latest
     environment: crates-io
     permissions:
@@ -98,6 +105,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-packages-*
+          path: dist
+          merge-multiple: true
       - name: Create GitHub release after successful publication
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,5 +127,5 @@ jobs:
           else
             args=()
             if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
-            gh release create "$RELEASE_TAG" --verify-tag --target "$(git rev-parse HEAD)" --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${args[@]}"
+            gh release create "$RELEASE_TAG" --verify-tag --target "$(git rev-parse HEAD)" --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${args[@]}" dist/*
           fi

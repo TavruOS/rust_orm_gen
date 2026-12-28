@@ -6,6 +6,7 @@ const { randomBytes } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const model = require("../media/model");
+const { cliPath } = require("./cli");
 const exec = promisify(execFile);
 
 function activate(context) {
@@ -51,9 +52,12 @@ function activate(context) {
       async function runCli(args, url, ca) {
         if (!vscode.workspace.isTrusted)
           throw Error("Workspace trust is required.");
-        const binary = vscode.workspace
-          .getConfiguration("rustOrmDesigner")
-          .get("cliPath", "rust_orm_gen");
+        const binary = cliPath(
+          context.extensionPath,
+          vscode.workspace
+            .getConfiguration("rustOrmDesigner")
+            .get("cliPath", ""),
+        );
         const cwd =
           vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ||
           context.extensionPath;
@@ -74,7 +78,7 @@ function activate(context) {
             error.code === "ENOENT" ||
             (args[0] === "inspect" &&
               String(error.stderr).includes("unknown command"))
-              ? "CLI missing or too old. Build the development CLI from this repository and set Rust ORM Designer: Cli Path to its binary; crates.io 0.4.1 has no inspect command."
+              ? "CLI missing or too old. Install the matching platform package, or install rust_orm_gen 0.5.0 or newer and set Rust ORM Designer: Cli Path to its binary."
               : String(error.stderr || error.message)
                   .split(url)
                   .join("[connection redacted]")
