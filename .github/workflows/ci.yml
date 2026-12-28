@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 jobs:
+  designer:
+    uses: ./.github/workflows/designer.yml
+    permissions:
+      contents: read
   test:
     runs-on: ubuntu-latest
     strategy:

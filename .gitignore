@@ -6,3 +6,11 @@
 /examples/demo-app/target/
 /examples/demo-app/Cargo.lock
 /examples/demo-app/Cargo.toml
+
+/vscode/node_modules/
+/vscode/.vscode-test/
+/vscode/*.vsix
+
+/vscode/test-results/
+/vscode/playwright-report/
+/artifacts/

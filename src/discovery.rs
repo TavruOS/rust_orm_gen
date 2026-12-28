@@ -95,6 +95,15 @@ pub async fn discover(
     transaction
         .batch_execute("SET LOCAL statement_timeout = '5s'")
         .await?;
+    let snapshot = discover_transaction(&transaction, schemas).await?;
+    transaction.commit().await?;
+    Ok(snapshot)
+}
+
+pub(crate) async fn discover_transaction(
+    transaction: &tokio_postgres::Transaction<'_>,
+    schemas: &[String],
+) -> Result<SchemaSnapshot, crate::error::OrmError> {
     let rows = transaction.query(KEYS, &[&schemas]).await?;
     if rows.len() > 10000 {
         return Err(crate::error::OrmError::ParseError(
@@ -153,7 +162,6 @@ pub async fn discover(
             }
         })
         .collect();
-    transaction.commit().await?;
     Ok(SchemaSnapshot {
         keys,
         relationships,

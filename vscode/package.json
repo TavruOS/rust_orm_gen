@@ -1,0 +1,67 @@
+{
+  "name": "rust-orm-designer",
+  "displayName": "Rust ORM Designer",
+  "description": "Explore PostgreSQL schemas, design additions, preview migration SQL, and generate plain Rust models.",
+  "version": "0.1.0",
+  "publisher": "TavruOS",
+  "engines": {
+    "vscode": "^1.90.0",
+    "node": ">=24.5"
+  },
+  "categories": [
+    "Visualization",
+    "Programming Languages"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TavruOS/rust_orm_gen.git",
+    "directory": "vscode"
+  },
+  "main": "./src/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "rustOrmDesigner.open",
+        "title": "Rust ORM: Open Visual Designer"
+      }
+    ],
+    "configuration": {
+      "title": "Rust ORM Designer",
+      "properties": {
+        "rustOrmDesigner.cliPath": {
+          "type": "string",
+          "default": "rust_orm_gen",
+          "scope": "machine",
+          "description": "Path to a rust_orm_gen binary with the inspect command (build from this repository until the next CLI release)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:host": "node test/run-host.js",
+    "package": "vsce package --no-dependencies",
+    "test:ui": "playwright test",
+    "test:postgres": "node test/migration-postgres.js"
+  },
+  "devDependencies": {
+    "@vscode/test-electron": "4.0.0",
+    "@vscode/vsce": "4.1.1",
+    "@playwright/test": "1.66.1"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "11.0.28"
+    }
+  }
+}

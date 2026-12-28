@@ -27,3 +27,7 @@ cargo test --locked --all-targets -- --ignored --test-threads=1
 CI exercises PostgreSQL 16, 17, and 18 with the same private-CA fixtures. Other platforms need separate qualification. See [examples](examples/README.md) for the runnable application and [user evaluation](USER_EVALUATION.md) for adoption validation.
 
 GitHub Pages publishes main:/docs. Preview docs/ with a static HTTP server. Version tags publish through [Trusted Publishing](RELEASING.md); manual Release runs verify the setup without publishing.
+
+## VS Code designer
+
+See [the extension guide](vscode/README.md) for source/VSIX installation and Node.js 24 development checks. The reusable `designer.yml` workflow runs extension unit tests, browser interactions, a real VS Code host, PostgreSQL migration/import tests, and VSIX packaging alongside the Rust matrix. Its artifact is `rust-orm-designer-vsix`.

@@ -4,6 +4,7 @@
 - [Usage and scope](Readme.md)
 - [Development and tests](DEVELOPMENT_SETUP.md)
 - [Quick reference](QUICK_REFERENCE.md)
+- [VS Code visual ORM designer](vscode/README.md)
 - [Visualization](VISUALIZATION_GUIDE.md)
 - [Examples](examples/README.md)
 - [Current release changes](CHANGELOG.md)

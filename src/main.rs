@@ -6,6 +6,7 @@ const HELP: &str = "rust_orm_gen — PostgreSQL to plain Rust models and CRUD fu
 
 USAGE:
   rust_orm_gen generate [OPTIONS]
+  rust_orm_gen inspect [CONNECTION OPTIONS]  Print schema JSON for the visual designer
 
 OPTIONS:
   --database-url URL    PostgreSQL connection string (default: DATABASE_URL)
@@ -79,7 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     match args[0].as_str() {
-        "generate" => {
+        "generate" | "inspect" => {
             let parsed = parse_generate(&args[1..])?;
             let url = parsed
                 .url
@@ -88,6 +89,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut context = DbContext::new(&url).await?;
             if let Some(path) = parsed.root_cert {
                 context.manager = context.manager.with_root_certificate(path);
+            }
+            if args[0] == "inspect" {
+                if parsed.options.force
+                    || parsed.options.check
+                    || !parsed.options.tables.is_empty()
+                    || parsed.output != std::path::Path::new("src/db")
+                {
+                    return Err("inspect accepts only connection and --schema options".into());
+                }
+                let mut client = context.manager.connect().await?;
+                println!(
+                    "{}",
+                    serde_json::to_string(
+                        &rust_orm_gen::designer::inspect(&mut client, &parsed.options.schema)
+                            .await?
+                    )?
+                );
+                return Ok(());
             }
             let changed = context.generate(&parsed.output, &parsed.options).await?;
             if parsed.options.check {

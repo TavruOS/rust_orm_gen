@@ -29,6 +29,12 @@ System trust and hostname verification remain enabled. The default `sslmode=pref
 
 Run `rust_orm_gen --help` for all options. One schema is selected per run, defaulting to `public`; repeat `--table` to limit tables. Introspection requires schema usage and table SELECT permissions, and does not read application rows or modify the database.
 
+## VS Code visual designer (development preview)
+
+The [VS Code extension](vscode/README.md) displays PostgreSQL tables, keys, and relationships on a draggable canvas. Create new tables, add columns and relationships, save local designs, preview additive migration SQL, and generate Rust from selected live tables. Connection credentials stay in the extension host and can be remembered in VS Code secret storage. Migration SQL is reviewed and applied outside the designer.
+
+The designer requires the development CLI's new `inspect` command; the published 0.4.1 CLI does not include it. Follow the [source build and VSIX installation instructions](vscode/README.md). No Marketplace publication is available yet.
+
 ## Use the output
 
 Output includes `mod.rs`, a model file, and a CRUD file per table. Add `mod db;` to your application. Add these dependencies, retaining only codecs your schema uses:

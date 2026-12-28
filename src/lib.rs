@@ -2,6 +2,7 @@ pub mod cache;
 pub mod context;
 pub mod crud;
 pub mod db;
+pub mod designer;
 pub mod error;
 pub mod generator;
 pub mod lazy_loading;

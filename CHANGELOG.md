@@ -1,5 +1,14 @@
 # Changes
 
+## 0.5.0-dev.1
+
+Development preview; not published to crates.io.
+
+- Add a VS Code visual schema designer with table diagrams, foreign-key relationships, local design files, additive migration SQL preview, and safe Rust generation from live PostgreSQL.
+- Add a read-only `inspect` command that emits versioned JSON catalog metadata in a bounded repeatable-read transaction.
+- Verify fresh registry installs, TLS acceptance/rejection, safe regeneration, and generated application compilation/CRUD before GitHub release creation.
+- Test and package the VS Code extension in CI.
+
 ## 0.4.1
 
 - Automate crates.io publication from version tags using GitHub Actions and short-lived Trusted Publishing credentials.

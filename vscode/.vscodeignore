@@ -1,0 +1,9 @@
+.vscode/**
+.vscode-test/**
+node_modules/**
+test/**
+*.vsix
+playwright.config.js
+package-lock.json
+test-results/**
+playwright-report/**
