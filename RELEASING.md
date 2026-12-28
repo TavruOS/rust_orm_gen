@@ -27,7 +27,7 @@ git tag -a vX.Y.Z -m 'rust_orm_gen X.Y.Z'
 git push origin vX.Y.Z
 ```
 
-The workflow requires the tag commit to be an ancestor of `main`. It rejects mismatched tags and missing/empty changelog entries before running the existing PostgreSQL 16/17/18, generated-client, and TLS checks. Packaging is verified before authentication.
+The workflow requires the tag commit to be an ancestor of `main`. It rejects mismatched tags and missing/empty changelog entries before running the existing PostgreSQL 16/17/18, generated-client, and TLS checks. Packaging is verified in the read-only prepare job before authentication. The OIDC-enabled job uses `cargo publish --no-verify` to avoid rerunning dependency build scripts with publishing permissions.
 
 The publish job requests a short-lived crates.io token using the pinned official rust-lang/crates-io-auth-action. Only that job has OIDC permission; it has read-only repository access. The action revokes its token after the job. A separate job has repository write permission solely to create the GitHub release after successful registry publication. Prerelease versions produce prerelease GitHub releases.
 

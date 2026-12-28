@@ -41,6 +41,9 @@ jobs:
           if [[ -n "$RELEASE_TAG" ]]; then args+=(--tag "$RELEASE_TAG"); fi
           python3 scripts/release.py prepare "${args[@]}" --notes-file "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Verify package without publishing credentials
+        run: cargo publish --locked --dry-run --registry crates-io
   test:
     needs: prepare
     uses: ./.github/workflows/ci.yml
@@ -57,8 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo publish --locked --dry-run --registry crates-io
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Check whether this exact source was already published
         if: github.event_name == 'push'
         id: registry
@@ -71,7 +73,7 @@ jobs:
         if: github.event_name == 'push' && steps.registry.outputs.published != 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        run: cargo publish --locked --registry crates-io
+        run: cargo publish --locked --no-verify --registry crates-io
       - name: Report verification-only run
         if: github.event_name == 'workflow_dispatch'
         run: echo 'Package and Trusted Publishing authentication verified; no crate or GitHub release was published.' >> "$GITHUB_STEP_SUMMARY"
