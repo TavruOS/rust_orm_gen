@@ -1,0 +1,36 @@
+name: Verify published crate
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      source-commit:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact crates.io version to verify
+        required: true
+        type: string
+      source-commit:
+        description: Full source commit recorded in the published crate
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Fresh install, TLS, and generated application checks
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          SOURCE_COMMIT: ${{ inputs.source-commit }}
+        run: python3 -B scripts/verify-published.py --version "$RELEASE_VERSION" --commit "$SOURCE_COMMIT" --work-dir "$RUNNER_TEMP/published-check"

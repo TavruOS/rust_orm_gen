@@ -15,6 +15,7 @@ jobs:
       version: ${{ steps.metadata.outputs.version }}
       tag: ${{ steps.metadata.outputs.tag }}
       prerelease: ${{ steps.metadata.outputs.prerelease }}
+      source-commit: ${{ steps.metadata.outputs.source-commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,6 +41,7 @@ jobs:
           args=()
           if [[ -n "$RELEASE_TAG" ]]; then args+=(--tag "$RELEASE_TAG"); fi
           python3 scripts/release.py prepare "${args[@]}" --notes-file "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_OUTPUT"
+          echo "source-commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Verify package without publishing credentials
@@ -77,9 +79,18 @@ jobs:
       - name: Report verification-only run
         if: github.event_name == 'workflow_dispatch'
         run: echo 'Package and Trusted Publishing authentication verified; no crate or GitHub release was published.' >> "$GITHUB_STEP_SUMMARY"
-  github-release:
+  verify-published:
     if: github.event_name == 'push'
     needs: [prepare, publish]
+    uses: ./.github/workflows/verify-published.yml
+    permissions:
+      contents: read
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      source-commit: ${{ needs.prepare.outputs.source-commit }}
+  github-release:
+    if: github.event_name == 'push'
+    needs: [prepare, verify-published]
     runs-on: ubuntu-latest
     permissions:
       contents: write
