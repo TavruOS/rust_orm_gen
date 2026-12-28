@@ -62,7 +62,7 @@ jobs:
       - name: Check whether this exact source was already published
         if: github.event_name == 'push'
         id: registry
-        run: python3 scripts/release.py check-published --commit "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+        run: python3 scripts/release.py check-published --commit "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Authenticate to crates.io using OIDC
         if: steps.registry.outputs.published != 'true'
         id: auth
@@ -102,5 +102,5 @@ jobs:
           else
             args=()
             if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
-            gh release create "$RELEASE_TAG" --verify-tag --target "$GITHUB_SHA" --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${args[@]}"
+            gh release create "$RELEASE_TAG" --verify-tag --target "$(git rev-parse HEAD)" --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${args[@]}"
           fi
