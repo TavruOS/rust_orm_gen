@@ -8,10 +8,10 @@ Generate readable Rust models and CRUD functions from an existing PostgreSQL dat
 
 ## Generate code with one command
 
-Install the current source version (the crates.io release may lag):
+Install the published **0.4.0** release from [crates.io](https://crates.io/crates/rust_orm_gen/0.4.0):
 
 ```sh
-cargo install --git https://github.com/TavruOS/rust_orm_gen.git --locked
+cargo install rust_orm_gen --version 0.4.0 --locked
 export DATABASE_URL='postgres://user:password@localhost/mydb?sslmode=disable'
 rust_orm_gen generate --output src/db
 ```
