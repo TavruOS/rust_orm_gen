@@ -45,6 +45,8 @@ const sql = (content) =>
           "exec",
           container,
           "pg_isready",
+          "-h",
+          "127.0.0.1",
           "-U",
           "orm_fixture",
           "-d",

@@ -54,7 +54,7 @@ def verify(version, commit, work):
                     capture_output=True, text=True).stdout.strip()
     try:
         for attempt in range(30):
-            ready = subprocess.run(["docker", "exec", container, "pg_isready", "-U",
+            ready = subprocess.run(["docker", "exec", container, "pg_isready", "-h", "127.0.0.1", "-U",
                                     "orm_fixture", "-d", "orm_fixture"], capture_output=True)
             if ready.returncode == 0:
                 break

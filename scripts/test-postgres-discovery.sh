@@ -6,7 +6,7 @@ container=$(docker run -d --rm -e POSTGRES_USER=orm_fixture -e POSTGRES_PASSWORD
 trap 'docker rm -f "$container" >/dev/null 2>&1 || true; rm -rf "$cert_dir"' EXIT
 ready=false
 for attempt in {1..30}; do
-  if docker exec "$container" pg_isready -U orm_fixture -d orm_fixture >/dev/null 2>&1; then ready=true; break; fi
+  if docker exec "$container" pg_isready -h 127.0.0.1 -U orm_fixture -d orm_fixture >/dev/null 2>&1; then ready=true; break; fi
   sleep 1
 done
 if [[ "$ready" != true ]]; then echo 'Fixture did not become ready' >&2; exit 1; fi
