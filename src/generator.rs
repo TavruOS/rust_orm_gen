@@ -1,16 +1,11 @@
 use chrono::NaiveDate;
 use convert_case::{Case, Casing};
 use std::collections::HashMap;
-use tokio_postgres::NoTls;
 
 pub async fn generate_structs(database_url: &str) -> Result<(), crate::error::OrmError> {
-    let (client, connection) = tokio_postgres::connect(database_url, NoTls).await?;
-
-    tokio::spawn(async move {
-        if let Err(e) = connection.await {
-            eprintln!("connection error: {}", e);
-        }
-    });
+    let client = crate::db::PostgresConnectionManager::new(database_url.into())
+        .connect()
+        .await?;
 
     let tables = crate::metadata::get_tables(&client).await?;
     for table_name in tables {
@@ -50,11 +45,8 @@ pub fn generate_struct(
 
     for (col_name, data_type) in sorted_columns {
         let rust_field_name = field_name(&col_name);
-        let rust_type = if let Some(base) = data_type.strip_suffix('?') {
-            format!("Option<{}>", map_data_type(base))
-        } else {
-            map_data_type(&data_type).to_string()
-        };
+        let rust_type =
+            rust_type(&data_type).unwrap_or_else(|_| map_data_type(&data_type).to_string());
         struct_def.push_str(&format!(
             "    #[serde(rename = {:?})] pub {}: {},\n",
             col_name, rust_field_name, rust_type
@@ -78,7 +70,7 @@ pub(crate) fn map_data_type(data_type: &str) -> &str {
         "time" | "time without time zone" => "chrono::NaiveTime",
         "float4" | "real" => "f32",
         "float8" | "double precision" => "f64",
-        "numeric" => "bigdecimal::BigDecimal",
+        "numeric" => "rust_decimal::Decimal",
         "uuid" => "uuid::Uuid",
         "json" | "jsonb" => "serde_json::Value",
         "bytea" => "Vec<u8>",
@@ -126,11 +118,143 @@ fn is_keyword(name: &str) -> bool {
     .contains(&name)
 }
 
+/// Converts PostgreSQL codec descriptors to standalone Rust types.
+pub fn rust_type(descriptor: &str) -> Result<String, crate::error::OrmError> {
+    if let Some(inner) = descriptor.strip_suffix('?') {
+        return Ok(format!("Option<{}>", rust_type(inner)?));
+    }
+    if let Some(inner) = descriptor.strip_suffix("[]") {
+        return Ok(format!("Vec<Option<{}>>", rust_type(inner)?));
+    }
+    let ty = match descriptor {
+        "numeric" | "decimal" => "rust_decimal::Decimal",
+        "integer" | "int4" | "serial" => "i32",
+        "bigint" | "int8" | "bigserial" => "i64",
+        "smallint" | "int2" => "i16",
+        "boolean" | "bool" => "bool",
+        "text" | "varchar" | "char" | "character varying" | "character" => "String",
+        "date" => "chrono::NaiveDate",
+        "timestamp" | "timestamp without time zone" => "chrono::NaiveDateTime",
+        "timestamptz" | "timestamp with time zone" => "chrono::DateTime<chrono::Utc>",
+        "time" | "time without time zone" => "chrono::NaiveTime",
+        "float4" | "real" => "f32",
+        "float8" | "double precision" => "f64",
+        "uuid" => "uuid::Uuid",
+        "json" | "jsonb" => "serde_json::Value",
+        "bytea" => "Vec<u8>",
+        _ => {
+            return Err(crate::error::OrmError::ParseError(format!(
+                "unsupported PostgreSQL type {descriptor}"
+            )))
+        }
+    };
+    Ok(ty.into())
+}
+
+/// Generates standalone model and CRUD modules from verified catalog metadata.
+pub fn generate_table(
+    table: &crate::metadata::TableMetadata,
+) -> Result<(String, String), crate::error::OrmError> {
+    let mut names = std::collections::HashSet::new();
+    for column in &table.columns {
+        if !names.insert(field_name(&column.name)) {
+            return Err(crate::error::OrmError::ParseError(format!(
+                "columns in {} produce colliding Rust fields",
+                table.name
+            )));
+        }
+        rust_type(&column.data_type)?;
+    }
+    let mut keys = std::collections::HashSet::new();
+    for key in &table.primary_key {
+        if !keys.insert(key) || !table.columns.iter().any(|c| &c.name == key) {
+            return Err(crate::error::OrmError::ParseError(
+                "invalid primary-key metadata".into(),
+            ));
+        }
+    }
+    let row = type_name(&table.name);
+    if ["Client", "String", "Vec", "Option", "Result"].contains(&row.as_str()) {
+        return Err(crate::error::OrmError::ParseError(format!(
+            "table {:?} produces a Rust type name that conflicts with generated codec types",
+            table.name
+        )));
+    }
+    let mut model = String::new();
+    for (name, insert) in [(row.clone(), false), (format!("New{row}"), true)] {
+        model.push_str(&format!(
+            "#[derive(Debug, serde::Serialize, serde::Deserialize)]\npub struct {name} {{\n"
+        ));
+        for c in &table.columns {
+            if insert && (c.has_default || c.generated || c.identity) {
+                continue;
+            }
+            model.push_str(&format!(
+                "    #[serde(rename = {:?})]\n    pub {}: {},\n",
+                c.name,
+                field_name(&c.name),
+                rust_type(&c.data_type)?
+            ));
+        }
+        model.push_str("}\n\n");
+    }
+    Ok((model, crate::crud::generate_table_crud(table)?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::NaiveDate;
     use std::collections::HashMap;
+
+    #[test]
+    fn catalog_generation_separates_insert_fields_and_composite_keys() {
+        use crate::metadata::{ColumnMetadata, TableMetadata};
+        let column = |name: &str, data_type: &str, has_default| ColumnMetadata {
+            name: name.into(),
+            data_type: data_type.into(),
+            has_default,
+            generated: false,
+            identity: false,
+        };
+        let mut table = TableMetadata {
+            schema: "odd schema".into(),
+            name: "orders".into(),
+            columns: vec![
+                column("tenant", "uuid", false),
+                column("number", "bigint", true),
+                column("amount", "numeric?", false),
+            ],
+            primary_key: vec!["tenant".into(), "number".into()],
+        };
+        let (model, crud) = generate_table(&table).unwrap();
+        assert!(model.contains("Option<rust_decimal::Decimal>"));
+        assert!(!model
+            .split("pub struct NewOrders")
+            .nth(1)
+            .unwrap()
+            .contains("pub number"));
+        assert!(crud.contains("key_0: uuid::Uuid, key_1: i64"));
+        assert!(crud.contains("ORDER BY"));
+        assert!(crud.contains("odd schema"));
+        assert!(!crud.contains("rust_orm_gen"));
+        assert_eq!(generate_table(&table).unwrap(), (model, crud));
+        table.columns.push(column("Amount", "integer", false));
+        assert!(generate_table(&table).is_err());
+    }
+
+    #[test]
+    fn descriptors_preserve_array_element_nulls_and_numeric_precision() {
+        assert_eq!(
+            rust_type("bytea[]?").unwrap(),
+            "Option<Vec<Option<Vec<u8>>>>"
+        );
+        assert_eq!(
+            rust_type("numeric?").unwrap(),
+            "Option<rust_decimal::Decimal>"
+        );
+        assert!(rust_type("unknown").is_err());
+    }
 
     #[test]
     fn nullable_and_keyword_columns_generate_valid_fields() {

@@ -1,3 +1,8 @@
 /target/
 /.env
 /db/
+
+/examples/demo-app/src/db/
+/examples/demo-app/target/
+/examples/demo-app/Cargo.lock
+/examples/demo-app/Cargo.toml

@@ -2,96 +2,103 @@
 
 [![Rust and PostgreSQL](https://github.com/TavruOS/rust_orm_gen/actions/workflows/ci.yml/badge.svg)](https://github.com/TavruOS/rust_orm_gen/actions/workflows/ci.yml)
 
-Reverse engineer PostgreSQL tables into Rust structs and parameterized CRUD scaffolding. Inspect catalog-declared relationships and generate schema diagrams.
+Generate readable Rust models and CRUD functions from an existing PostgreSQL database, with no additional ORM runtime dependency. Output uses `tokio-postgres`, Serde, and ordinary Rust codec crates. You own the generated source.
 
-[Project site](https://tavruos.github.io/rust_orm_gen/) · [Development](DEVELOPMENT_SETUP.md) · [Visualization](VISUALIZATION_GUIDE.md) · [Review findings](REVIEW.md)
+[Project site](https://tavruos.github.io/rust_orm_gen/) · [Demo](examples/README.md) · [Development](DEVELOPMENT_SETUP.md) · [0.4 changes](CHANGELOG.md)
 
-## Quick start
+## Generate code with one command
 
-Use current stable Rust and a trusted local development PostgreSQL connection:
+Install the current source version (the crates.io release may lag):
 
 ```sh
-git clone https://github.com/TavruOS/rust_orm_gen.git
-cd rust_orm_gen
-export DATABASE_URL='postgres://localhost/mydb'
-cargo run -- generate-schema "$DATABASE_URL"
+cargo install --git https://github.com/TavruOS/rust_orm_gen.git --locked
+export DATABASE_URL='postgres://user:password@localhost/mydb?sslmode=disable'
+rust_orm_gen generate --output src/db
 ```
 
-`generate-schema` prints structs to standard output. It does not create files or apply schema changes. Bundled connection helpers use `NoTls`; they do not provide encrypted or verified remote connections. For verified TLS, establish your own connection and pass the client to the discovery API.
+The example explicitly permits plaintext for a trusted local database. Remote connections require verified TLS by default:
 
-## Generate model and CRUD files
+```sh
+export DATABASE_URL='postgres://user:password@db.example.com/mydb'
+rust_orm_gen generate --schema app --table customers --table orders --output src/db
+# For a private certificate authority:
+rust_orm_gen generate --ssl-root-cert /path/to/ca.pem --output src/db
+```
 
-Add these dependencies to your application:
+System trust and hostname verification remain enabled. The default `sslmode=prefer` is upgraded to required TLS; only explicit `sslmode=disable` permits plaintext. Never put credentials in committed files. `--database-url` is available; using `DATABASE_URL` keeps secrets out of command arguments.
+
+Run `rust_orm_gen --help` for all options. One schema is selected per run, defaulting to `public`; repeat `--table` to limit tables. Introspection requires schema usage and table SELECT permissions, and does not read application rows or modify the database.
+
+## Use the output
+
+Output includes `mod.rs`, a model file, and a CRUD file per table. Add `mod db;` to your application. Add these dependencies, retaining only codecs your schema uses:
 
 ```toml
 [dependencies]
-rust_orm_gen = { git = "https://github.com/TavruOS/rust_orm_gen.git" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tokio-postgres = { version = "0.7.18", features = ["with-chrono-0_4", "with-uuid-1", "with-serde_json-1"] }
 serde = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["serde"] }
 serde_json = "1"
+rust_decimal = { version = "1", features = ["db-tokio-postgres", "serde"] }
 ```
 
-```rust
-use rust_orm_gen::context::DbContext;
+No `rust_orm_gen` runtime dependency is required. Supply a configured `tokio_postgres::Client` to generated functions; your application owns connection, TLS, pooling, and transaction policy.
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let url = std::env::var("DATABASE_URL")?;
-    let context = DbContext::new(&url).await?;
-    context.reverse_engineer("src/db", "Your Name", "https://github.com/you/project").await?;
-    Ok(())
-}
+For a table `customers(customer_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL, email text)`, the output contains full row `Customers` and insert input `NewCustomers`:
+
+```rust,ignore
+let customer = db::customers_crud::create_customers(
+    &client,
+    &db::customers::NewCustomers { name: "Ada".into(), email: None },
+).await?;
+let loaded = db::customers_crud::get_customers(&client, customer.customer_id).await?;
 ```
 
-Output contains sibling files such as `users.rs` and `users_crud.rs`. Declare `pub mod users;` and `pub mod users_crud;` in `src/db/mod.rs`, then `mod db;` in your application. Generated create/list functions use quoted public-schema identifiers and bound values. Get/update/delete are emitted only for a confirmed single-column primary key named `id`. Missing rows and decoding failures return errors; delete reports whether a row was removed. Low-level `generate_crud_operations` has no key metadata, so it emits only create/list.
+The database supplies generated IDs and defaults. Insert inputs omit columns with defaults, identity, or computed expressions; to override defaults, customize the generated source or write explicit SQL. Update uses a full row and excludes primary keys, identity, and computed fields. Missing rows and decoding failures return errors; delete reports whether a row was removed.
 
-Generation overwrites matching output files. Keep generated output separate from hand-maintained code and review it before use. Insert supplies every field, including serial/defaulted columns; defaults are not automatically applied.
+Arbitrary and composite primary keys receive get/delete/update methods; key arguments follow declared primary-key order. Tables without primary keys receive create/list only. Update is omitted when there are no writable non-key columns. Keyed lists order by primary key; unkeyed list order is unspecified.
 
-## Supported generation scope
+## Regenerate safely
 
-Generation handles base tables in `public`. Nullable columns become `Option<T>`; `metadata::get_columns` encodes nullable types with a `?` suffix for the generator.
+```sh
+rust_orm_gen generate --output src/db --check
+rust_orm_gen generate --output src/db --force
+```
+
+Identical output is left untouched. Changed files are refused by default. `--check` writes nothing and exits nonzero for missing, changed, or stale output, making it suitable for CI. Generated content has no timestamps.
+
+Keep generated files in a dedicated directory and application code outside it. `--force` replaces changed files and removes stale files recorded in `.rust_orm_gen.json` only when they retain the generator marker. Unrelated files are preserved. Non-regular file targets and invalid manifest paths are refused. Schema validation completes before writing; staged files are individually renamed, but the whole directory update is not atomic. Review changes in version control.
+
+## Supported schema features
+
+Supports schema/table selection, nullable fields, defaulted columns, identity/generated columns, and arbitrary/composite primary keys. Identifiers are quoted in SQL and normalized for Rust; collisions are rejected.
 
 | PostgreSQL | Rust |
 | --- | --- |
 | smallint / integer / bigint | i16 / i32 / i64 |
 | boolean | bool |
-| text / character varying / character | String |
+| text / varchar / char | String |
 | real / double precision | f32 / f64 |
-| date | chrono::NaiveDate |
-| time without time zone | chrono::NaiveTime |
-| timestamp without time zone | chrono::NaiveDateTime |
+| date / time / timestamp | chrono::NaiveDate / NaiveTime / NaiveDateTime |
 | timestamp with time zone | chrono::DateTime&lt;chrono::Utc&gt; |
-| uuid | uuid::Uuid |
-| json / jsonb | serde_json::Value |
-| bytea | Vec&lt;u8&gt; |
+| uuid / json / jsonb / bytea | uuid::Uuid / serde_json::Value / Vec&lt;u8&gt; |
+| NUMERIC(p,s), 1 ≤ p ≤ 28 and 0 ≤ s ≤ p | rust_decimal::Decimal |
+| supported scalar arrays | Vec&lt;Option&lt;T&gt;&gt; |
 
-Introspection rejects unsupported codecs (including numeric, arrays, enums, and custom types), generated columns, and identity-always columns. Complex keys do not receive keyed CRUD. Normalized filename and field collisions are rejected.
+Nullable columns wrap their type in `Option`. Array elements may be NULL. PostgreSQL's driver Vec codec supports one-dimensional arrays with ordinary lower bounds; multidimensional or nonstandard-bound data is unsupported. Unbounded/wider numeric declarations are rejected to prevent Decimal precision loss. Enums, domains, intervals, views, and other custom codecs remain unsupported. Select supported tables explicitly when a schema includes unsupported tables.
 
-## Discover relationships
+## Library and other utilities
 
-`discovery::discover(&mut client, &schemas).await` reads declared foreign keys and primary/unique indexes in a read-only transaction. It preserves schema names, composite column order, nullability, validation/enforcement state, deferral, and update/delete rules. The caller owns connection and TLS policy. It does not read row data, generate files, or apply migrations. Select schemas explicitly. See [integration tests](tests/discovery_postgres.rs) for examples.
+`context::DbContext::generate(output_path, &GenerateOptions)` provides the same workflow. `generator::generate_table(&TableMetadata)` returns model/CRUD strings for callers with verified metadata. `metadata::get_table_metadata(client, schema, table)` provides the catalog model. Compatibility `reverse_engineer` delegates to safe generation; its author/link arguments no longer affect output.
 
-## Migrations and queries
+`discovery::discover(&mut client, &schemas)` inspects declared keys/foreign keys in a bounded read-only transaction, preserving schema names, column order, nullability, deferral, validation/enforcement, and update/delete rules. It accepts caller-owned connections/TLS.
 
-`migrations::run_migrations(&mut client, &migrations).await` applies pending `Migration.up` SQL in slice order inside one transaction. It serializes runners with an advisory lock and records versions in `public.migrations`. Failure rolls back the batch and version records. Automatic `down` migrations are not implemented. SQL must be trusted and transaction-compatible; do not include transaction-control statements.
+The existing migration and query-builder utilities remain library APIs. Raw clauses and migration SQL must be trusted. Automatic down migrations and migration-file loading are absent; the legacy migrate command has an empty migration list. Visualization text/HTML utilities are documented [separately](VISUALIZATION_GUIDE.md). Monitoring remains simulated; direct SVG/PDF/Visio exporters are unsupported.
 
-The `migrate` binary branch contains an empty migration list and only initializes bookkeeping. Define application migrations through the library API.
+## Validation and license
 
-The SELECT builder requires a `query_builder::Model` implementation. Raw WHERE, HAVING, and join conditions are developer-provided SQL; never interpolate untrusted input. Use `bind_param` with PostgreSQL placeholders. Keep the builder in a variable while using references from `build()`.
+See [development setup](DEVELOPMENT_SETUP.md) for ordinary tests and disposable PostgreSQL/TLS fixtures. CI covers PostgreSQL 16, 17, and 18, generated application compilation/CRUD, and trusted/untrusted/hostname TLS checks. [User evaluation](USER_EVALUATION.md) describes how to validate usefulness with developers.
 
-## Visualization and tests
-
-`cargo run --example visualization_example` generates HTML, JSON, DOT, Mermaid, and PlantUML from sample metadata. SVG/PDF/Visio exports return unsupported errors. Convert DOT externally or print HTML to PDF. Monitoring is a heartbeat simulation, not database change detection.
-
-```sh
-cargo fmt --all -- --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked --all-targets
-```
-
-Database tests are ignored by default. Run only against a disposable database; fixtures create/drop schemas, tables, and a test role. See [development setup](DEVELOPMENT_SETUP.md). CI exercises PostgreSQL 16, 17, and 18.
-
-MIT. Created by Tom Blanchard. See [LICENSE](LICENSE). The PDF and dated package notes are historical; use this guide for current APIs and limitations.
+MIT. Created by Tom Blanchard. See [LICENSE](LICENSE). Historical review/package notes and the PDF describe earlier releases.

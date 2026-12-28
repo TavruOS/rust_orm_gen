@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Reverse engineer PostgreSQL schemas into Rust structs. Discover declared relationships, generate CRUD scaffolding, and visualize your database with rust_orm_gen.">
+  <meta name="description" content="Generate readable Rust models and CRUD functions from existing PostgreSQL databases, with verified TLS and safe regeneration. No additional ORM runtime dependency.">
   <meta name="theme-color" content="#0c111a">
-  <title>rust_orm_gen — PostgreSQL, meet Rust.</title>
+  <title>rust_orm_gen — PostgreSQL to readable Rust.</title>
   <link rel="stylesheet" href="style.css">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
 </head>
@@ -20,53 +20,55 @@
   <div class="hero-copy">
     <p class="eyebrow"><span class="dot"></span> OPEN SOURCE · RUST + POSTGRESQL</p>
     <h1>Your schema.<br>Your Rust.<br><span>Less repetition.</span></h1>
-    <p class="intro">Turn a PostgreSQL database into Rust structs and CRUD scaffolding. Keep the schema you know. Start building the code you need.</p>
+    <p class="intro">Generate readable Rust models and CRUD functions from your existing PostgreSQL database. Use ordinary tokio-postgres code with no additional ORM runtime dependency.</p>
     <div class="actions"><a class="button" href="#start">Start with your schema <span aria-hidden="true">→</span></a><a class="text-link" href="https://github.com/TavruOS/rust_orm_gen">Explore the source ↗</a></div>
-    <p class="caption">MIT licensed. Self-hosted. No hosted database service required.</p>
+    <p class="caption">MIT licensed. PostgreSQL first. You own the generated source.</p>
   </div>
   <div class="code-window" aria-label="Illustrative PostgreSQL to Rust example">
-    <div class="window-top"><span class="window-dots" aria-hidden="true">● ● ●</span><span>schema → struct</span><span class="filetype">.rs</span></div>
+    <div class="window-top"><span class="window-dots" aria-hidden="true">● ● ●</span><span>schema → usable code</span><span class="filetype">.rs</span></div>
     <div class="code-block"><div class="code-label">01 / POSTGRESQL</div><pre><code><span class="purple">CREATE TABLE</span> public.accounts (
-  id       <span class="blue">integer PRIMARY KEY</span>,
-  name     <span class="blue">text NOT NULL</span>,
-  email    <span class="blue">text</span>
+  account_id <span class="blue">bigint GENERATED ALWAYS
+             AS IDENTITY PRIMARY KEY</span>,
+  name       <span class="blue">text NOT NULL</span>,
+  email      <span class="blue">text</span>
 );</code></pre></div>
     <div class="flow" aria-hidden="true"><span></span>↓<span></span></div>
-    <div class="code-block"><div class="code-label">02 / GENERATED RUST</div><pre><code><span class="muted">#[derive(Debug, serde::Serialize,
-         serde::Deserialize)]</span>
-<span class="purple">pub struct</span> <span class="blue">Accounts</span> {
-    <span class="purple">pub</span> id: <span class="green">i32</span>,
+    <div class="code-block"><div class="code-label">02 / GENERATED INSERT INPUT</div><pre><code><span class="purple">pub struct</span> <span class="blue">NewAccounts</span> {
     <span class="purple">pub</span> name: <span class="green">String</span>,
     <span class="purple">pub</span> email: <span class="green">Option&lt;String&gt;</span>,
-}</code></pre></div>
+}
+<span class="muted">// PostgreSQL supplies the generated ID.</span>
+create_accounts(&amp;client, &amp;new).<span class="purple">await</span>?;</code></pre></div>
     <div class="window-bottom"><span class="dot"></span> Built around your database</div>
   </div>
 </section>
-<div class="strip"><div class="wrap strip-inner"><span>PostgreSQL catalogs</span><span>Rust structs</span><span>Bound SQL parameters</span><span>Schema diagrams</span></div></div>
+<div class="strip"><div class="wrap strip-inner"><span>Verified TLS</span><span>Plain Rust output</span><span>Database defaults</span><span>Safe regeneration</span></div></div>
 <section class="wrap section" id="capabilities">
   <p class="eyebrow">FROM DATABASE TO APPLICATION</p>
-  <div class="section-heading"><h2>Let the schema<br>do the talking.</h2><p>Inspect what is declared in PostgreSQL, then use it in your Rust workflow.</p></div>
+  <div class="section-heading"><h2>Let the schema<br>do the talking.</h2><p>Keep your database as the source of truth. Generate code you can inspect, compile, and own.</p></div>
   <div class="cards">
-    <article><span class="number">01</span><h3>Discover relationships</h3><p>Read catalog-declared foreign keys and unique keys, including composite column order, schema names, and update and delete rules.</p><span class="tag">Read-only catalog inspection</span></article>
-    <article><span class="number">02</span><h3>Generate a starting point</h3><p>Create structs and parameterized CRUD scaffolding for supported tables in the public schema. Review generated code before use.</p><span class="tag">Rust + tokio-postgres</span></article>
-    <article><span class="number">03</span><h3>See the structure</h3><p>Build HTML, JSON, Graphviz DOT, Mermaid, and PlantUML representations from table and relationship metadata.</p><span class="tag">Shareable schema output</span></article>
+    <article><span class="number">01</span><h3>Own the generated code</h3><p>Get row models, insert inputs, CRUD functions, and module declarations. Use tokio-postgres and familiar codec crates in your application.</p><span class="tag">No additional ORM runtime</span></article>
+    <article><span class="number">02</span><h3>Respect database rules</h3><p>Let PostgreSQL supply IDs and defaults. Generate operations for named and composite primary keys, with computed columns protected from writes.</p><span class="tag">Schema and table selection</span></article>
+    <article><span class="number">03</span><h3>Regenerate with confidence</h3><p>Stable output makes changes reviewable. Check schema drift without writing files; explicitly approve replacements and stale-file cleanup.</p><span class="tag">--check and --force</span></article>
   </div>
 </section>
 <section class="wrap section getting-started" id="start">
-  <div><p class="eyebrow">GET STARTED</p><h2>Bring a database.<br>Leave with Rust.</h2><p>Clone the source and print structs from a local PostgreSQL database. Use a database account with the minimum permissions you need.</p><p>The bundled connection helpers use <code>NoTls</code>. Use them on trusted local connections; for verified TLS, supply your own configured client to the discovery API.</p><a class="text-link" href="https://github.com/TavruOS/rust_orm_gen/blob/main/Readme.md">Read the usage guide →</a></div>
-  <div class="terminal"><div class="terminal-title">TERMINAL</div><pre><code><span class="muted"># Get the source</span>
-git clone https://github.com/TavruOS/rust_orm_gen.git
-cd rust_orm_gen
+  <div><p class="eyebrow">GET STARTED</p><h2>Bring a database.<br>Leave with Rust.</h2><p>Install the current source version, select your tables, and generate a module directory. Use an account with schema usage and table SELECT permissions.</p><p>Connections verify certificates and hostnames by default. For a private CA, add <code>--ssl-root-cert</code>. Trusted local plaintext requires explicit <code>sslmode=disable</code>.</p><a class="text-link" href="https://github.com/TavruOS/rust_orm_gen/blob/main/Readme.md">Read the usage guide →</a></div>
+  <div class="terminal"><div class="terminal-title">TERMINAL</div><pre><code><span class="muted"># Install the current source version</span>
+cargo install --git https://github.com/TavruOS/rust_orm_gen.git --locked
 
-<span class="muted"># Point to your local development database</span>
-export DATABASE_URL='postgres://localhost/mydb'
+<span class="muted"># A trusted local development database</span>
+export DATABASE_URL='postgres://localhost/mydb?sslmode=disable'
 
-<span class="muted"># Print structs to standard output</span>
-cargo run -- generate-schema "$DATABASE_URL"</code></pre></div>
+<span class="muted"># Generate compiling model and CRUD modules</span>
+rust_orm_gen generate --output src/db
+
+<span class="muted"># Check for schema drift without writing</span>
+rust_orm_gen generate --output src/db --check</code></pre></div>
 </section>
 <section class="wrap section details" id="scope">
   <div><p class="eyebrow">KNOW THE BOUNDARIES</p><h2>A practical foundation.<br>A clear scope.</h2></div>
-  <div class="limits"><p><strong>Generation targets the public schema.</strong> Relationship discovery accepts an explicit schema list and preserves cross-schema references.</p><p><strong>Scaffolding needs review.</strong> Keyed CRUD requires a supported, confirmed single-column <code>id</code> primary key. Custom types, generated columns, defaults, and complex keys need explicit handling.</p><p><strong>Use the text and HTML exporters.</strong> Direct SVG, PDF, and Visio export are unsupported. The monitoring API is a simulation, not a live schema change detector.</p></div>
+  <div class="limits"><p><strong>Try the complete workflow.</strong> The <a href="https://github.com/TavruOS/rust_orm_gen/blob/main/examples/README.md">runnable demo</a> generates an application from customers, orders, and composite-key line items. CI compiles and runs it against PostgreSQL 16, 17, and 18.</p><p><strong>Keep application edits separate.</strong> Changed files are refused by default. <code>--force</code> explicitly replaces generated output; <code>--check</code> reports drift. Your application owns its database client and connection policy.</p><p><strong>Know your schema.</strong> Bounded Decimal numerics and scalar arrays are supported. Custom codecs, enums, domains, views, and multidimensional arrays need explicit handling. See the <a href="https://github.com/TavruOS/rust_orm_gen/blob/main/Readme.md">supported types and limits</a>.</p></div>
 </section>
 <section class="wrap contribute"><div><p class="eyebrow">BUILD IN THE OPEN</p><h2>Make the next schema easier.</h2><p>Read the code, report an issue, or contribute a focused improvement.</p></div><a class="button" href="https://github.com/TavruOS/rust_orm_gen/issues">Contribute on GitHub ↗</a></section>
 </main>

@@ -1,5 +1,8 @@
 use crate::error::OrmError;
+use postgres_native_tls::MakeTlsConnector;
 use std::future::Future;
+use std::path::{Path, PathBuf};
+use tokio_postgres::config::SslMode;
 use tokio_postgres::{Client, NoTls};
 
 pub trait ConnectionManager {
@@ -12,24 +15,54 @@ pub trait ConnectionManager {
 
 pub struct PostgresConnectionManager {
     database_url: String,
+    root_certificate: Option<PathBuf>,
 }
 
 impl PostgresConnectionManager {
     pub fn new(database_url: String) -> Self {
-        Self { database_url }
+        Self {
+            database_url,
+            root_certificate: None,
+        }
+    }
+
+    /// Trust an additional PEM-encoded CA without disabling hostname verification.
+    pub fn with_root_certificate(mut self, path: impl Into<PathBuf>) -> Self {
+        self.root_certificate = Some(path.into());
+        self
     }
 
     pub async fn connect(&self) -> Result<Client, OrmError> {
-        let (client, connection) = tokio_postgres::connect(&self.database_url, NoTls)
+        let config = secure_config(&self.database_url)?;
+        if config.get_ssl_mode() == SslMode::Disable {
+            let (client, connection) = config
+                .connect(NoTls)
+                .await
+                .map_err(|e| OrmError::ConnectionError(e.to_string()))?;
+            tokio::spawn(async move {
+                if let Err(error) = connection.await {
+                    log::error!("PostgreSQL connection failed: {error}");
+                }
+            });
+            return Ok(client);
+        }
+
+        let mut tls = native_tls::TlsConnector::builder();
+        if let Some(path) = &self.root_certificate {
+            tls.add_root_certificate(read_root_certificate(path)?);
+        }
+        let tls = tls
+            .build()
+            .map_err(|_| OrmError::ConnectionError("Could not initialize verified TLS".into()))?;
+        let (client, connection) = config
+            .connect(MakeTlsConnector::new(tls))
             .await
             .map_err(|e| OrmError::ConnectionError(e.to_string()))?;
-
         tokio::spawn(async move {
-            if let Err(e) = connection.await {
-                eprintln!("Connection error: {}", e);
+            if let Err(error) = connection.await {
+                log::error!("PostgreSQL connection failed: {error}");
             }
         });
-
         Ok(client)
     }
 
@@ -40,6 +73,23 @@ impl PostgresConnectionManager {
             .map_err(|e| OrmError::QueryError(e.to_string()))?;
         Ok(())
     }
+}
+
+fn secure_config(database_url: &str) -> Result<tokio_postgres::Config, OrmError> {
+    let mut config: tokio_postgres::Config = database_url
+        .parse()
+        .map_err(|_| OrmError::ParseError("Invalid PostgreSQL connection configuration".into()))?;
+    if config.get_ssl_mode() == SslMode::Prefer {
+        config.ssl_mode(SslMode::Require);
+    }
+    Ok(config)
+}
+
+fn read_root_certificate(path: &Path) -> Result<native_tls::Certificate, OrmError> {
+    let pem = std::fs::read(path)
+        .map_err(|_| OrmError::ConnectionError("Could not read TLS root certificate".into()))?;
+    native_tls::Certificate::from_pem(&pem)
+        .map_err(|_| OrmError::ConnectionError("Invalid PEM TLS root certificate".into()))
 }
 
 impl ConnectionManager for PostgresConnectionManager {
@@ -79,5 +129,28 @@ mod tests {
                 panic!("Failed to connect to database: {:?}", e);
             }
         }
+    }
+    #[test]
+    fn tls_is_required_unless_explicitly_disabled() {
+        assert_eq!(
+            secure_config("host=localhost").unwrap().get_ssl_mode(),
+            SslMode::Require
+        );
+        assert_eq!(
+            secure_config("host=localhost sslmode=prefer")
+                .unwrap()
+                .get_ssl_mode(),
+            SslMode::Require
+        );
+        assert_eq!(
+            secure_config("host=localhost sslmode=disable")
+                .unwrap()
+                .get_ssl_mode(),
+            SslMode::Disable
+        );
+        assert!(!secure_config("password=secret invalid")
+            .unwrap_err()
+            .to_string()
+            .contains("secret"));
     }
 }

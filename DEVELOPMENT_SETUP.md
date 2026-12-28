@@ -1,6 +1,6 @@
 # Development
 
-Use stable Rust. Clone https://github.com/TavruOS/rust_orm_gen and run:
+Use stable Rust. Linux native TLS builds need OpenSSL development headers and pkg-config; other platforms use native-tls platform support. Clone https://github.com/TavruOS/rust_orm_gen and run:
 
 ```sh
 cargo fmt --all -- --check
@@ -8,22 +8,22 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
 ```
 
-The ordinary suite does not need a database. Ignored tests need an isolated disposable PostgreSQL instance with a superuser fixture account. The catalog fixture creates/drops `discovery_a`, `discovery_b`, and `analytics_catalog_reader`; other tests create/drop application and migration fixtures. Never point tests at a real application database.
+Ignored live tests require a disposable PostgreSQL superuser fixture. They create/drop schemas, tables, and a role. Never use a real application database.
 
-With Docker running:
+With Docker and OpenSSL installed:
 
 ```sh
 bash scripts/test-postgres-discovery.sh
 ```
 
-The script creates a temporary PostgreSQL 17 container on a random loopback port and removes it on exit. To use a separate disposable instance:
+The script starts PostgreSQL 17 on a random loopback port, creates a private CA and localhost certificate, enables server TLS, and removes the container/certificates on exit. It runs all live metadata/discovery/transaction/migration tests, standalone generated-client tests, full CLI demo/regeneration tests, and TLS trust/hostname rejection tests.
+
+To use another disposable fixture, set DATABASE_URL and TEST_DATABASE_URL with explicit sslmode=disable, TEST_TLS_DATABASE_URL with host localhost and sslmode=require, and TEST_TLS_ROOT_CERT to its private CA certificate; its server certificate must contain SAN localhost only. Then run:
 
 ```sh
-export TEST_DATABASE_URL='postgres://fixture:fixture_password@localhost:5432/fixture'
-export DATABASE_URL="$TEST_DATABASE_URL"
 cargo test --locked --all-targets -- --ignored --test-threads=1
 ```
 
-CI runs formatting, Clippy, ordinary tests, and database tests against PostgreSQL 16, 17, and 18. Other versions/platforms need separate qualification.
+CI exercises PostgreSQL 16, 17, and 18 with the same private-CA fixtures. Other platforms need separate qualification. See [examples](examples/README.md) for the runnable application and [user evaluation](USER_EVALUATION.md) for adoption validation.
 
-See [Readme.md](Readme.md) for connection/TLS requirements. Preview the site by serving `docs/` with a static HTTP server. GitHub Pages publishes `main:/docs`.
+GitHub Pages publishes main:/docs. Preview docs/ with a static HTTP server. Publication of the crates.io package requires Cargo authentication separately.

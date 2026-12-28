@@ -1,13 +1,16 @@
 # Quick reference
 
-Print structs from a local database:
-
 ```sh
-cargo run -- generate-schema "$DATABASE_URL"
+rust_orm_gen --help
+rust_orm_gen generate --output src/db
+rust_orm_gen generate --schema app --table customers --output src/db
+rust_orm_gen generate --output src/db --check
+rust_orm_gen generate --output src/db --force
+rust_orm_gen generate --ssl-root-cert /path/to/ca.pem --output src/db
 ```
 
-Generate files through `context::DbContext::reverse_engineer(output_dir, author, github_link)`. Discovery uses `discovery::discover(&mut client, &schemas)`. Migrations use `migrations::run_migrations(&mut client, &migrations)`.
+Set DATABASE_URL; verified TLS is the default. Trusted local plaintext needs explicit sslmode=disable. Declare mod db; in your app and add the codec dependencies shown in [Readme.md](Readme.md).
 
-Generated CRUD writes to `public`. Only verified single-column `id` primary keys get keyed methods. Nullable columns become `Option<T>`; unsupported types fail explicitly. Bundled connection helpers use `NoTls`.
+Use NewRow for create; defaults and generated fields are supplied by PostgreSQL. Keep application edits outside generated files. --check never writes; --force explicitly replaces changed output and cleans stale managed files.
 
-See [Readme.md](Readme.md) for current APIs; [development](DEVELOPMENT_SETUP.md) for tests; [visualization](VISUALIZATION_GUIDE.md) for diagrams.
+[Working demo](examples/README.md) · [Development tests](DEVELOPMENT_SETUP.md) · [Compatibility changes](CHANGELOG.md)

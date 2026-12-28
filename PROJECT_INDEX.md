@@ -6,7 +6,9 @@
 - [Quick reference](QUICK_REFERENCE.md)
 - [Visualization](VISUALIZATION_GUIDE.md)
 - [Examples](examples/README.md)
-- [Review findings](REVIEW.md)
+- [Current release changes](CHANGELOG.md)
+- [User evaluation](USER_EVALUATION.md)
+- [Historical review findings](REVIEW.md)
 - [License](LICENSE)
 
 The PDF and dated package/security notes describe older versions and are not current API or security guarantees.

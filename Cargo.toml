@@ -1,6 +1,6 @@
 [package]
 name = "rust_orm_gen"
-version = "0.3.1"
+version = "0.4.0"
 authors = ["Tom Blanchard tomblanchard312@gmail.com"]
 edition = "2021"
 description = "PostgreSQL schema discovery, Rust model and CRUD scaffolding, and schema visualization"
@@ -15,11 +15,11 @@ tokio-postgres = { version = "0.7.18", features = ["with-chrono-0_4", "with-uuid
 dotenv = "0.15"
 log = "0.4"
 env_logger = "0.11"
-async-trait = "0.1.50"
 chrono = { version = "0.4", features = ["serde"] }
 convert_case = "0.4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 uuid = { version = "1.0", features = ["serde"] }
-bigdecimal = "0.2"
-mockall = "0.11.3"
+native-tls = "0.2"
+postgres-native-tls = "0.5"
+rust_decimal = { version = "1", features = ["db-tokio-postgres", "serde"] }

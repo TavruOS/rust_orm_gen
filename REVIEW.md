@@ -1,3 +1,5 @@
+> Historical review of 0.3.1. The [0.4 changes](CHANGELOG.md) and [current usage](Readme.md) supersede its feature limitations and compatibility notes.
+
 # ORM, PostgreSQL, and Rust review
 
 Three specialist reviews were integrated and validated. Findings and resulting behavior:

@@ -113,6 +113,166 @@ pub(crate) fn quote_identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
+pub(crate) fn generate_table_crud(
+    table: &crate::metadata::TableMetadata,
+) -> Result<String, crate::error::OrmError> {
+    use crate::generator::{field_name, module_name, rust_type, type_name};
+    let row = type_name(&table.name);
+    let module = module_name(&table.name);
+    let function = module.trim_start_matches('_');
+    let function = if function.is_empty() {
+        "table"
+    } else {
+        function
+    };
+    let sql_table = format!(
+        "{}.{}",
+        quote_identifier(&table.schema),
+        quote_identifier(&table.name)
+    );
+    let mapping = table
+        .columns
+        .iter()
+        .map(|c| format!("{}: row.try_get({:?})?,", field_name(&c.name), c.name))
+        .collect::<Vec<_>>()
+        .join("\n        ");
+    let insert: Vec<_> = table
+        .columns
+        .iter()
+        .filter(|c| !c.has_default && !c.generated && !c.identity)
+        .collect();
+    let names = insert
+        .iter()
+        .map(|c| quote_identifier(&c.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let placeholders = (1..=insert.len())
+        .map(|i| format!("${i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let params = insert
+        .iter()
+        .map(|c| format!("&entity.{}", field_name(&c.name)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let create = if insert.is_empty() {
+        format!("INSERT INTO {sql_table} DEFAULT VALUES RETURNING *")
+    } else {
+        format!("INSERT INTO {sql_table} ({names}) VALUES ({placeholders}) RETURNING *")
+    };
+    let entity = if insert.is_empty() {
+        "_entity"
+    } else {
+        "entity"
+    };
+    let mut code = format!(
+        r#"use tokio_postgres::Client;
+use super::{module}::{{{row}, New{row}}};
+pub async fn create_{function}(client: &Client, {entity}: &New{row}) -> Result<{row}, tokio_postgres::Error> {{
+    let row = client.query_one({create:?}, &[{params}]).await?;
+    Ok({row} {{ {mapping} }})
+}}
+"#
+    );
+    if !table.primary_key.is_empty() {
+        let keys = table
+            .primary_key
+            .iter()
+            .map(|k| {
+                table
+                    .columns
+                    .iter()
+                    .find(|c| &c.name == k)
+                    .expect("validated primary key")
+            })
+            .collect::<Vec<_>>();
+        let args = keys
+            .iter()
+            .enumerate()
+            .map(|(i, c)| Ok(format!("key_{i}: {}", rust_type(&c.data_type)?)))
+            .collect::<Result<Vec<_>, crate::error::OrmError>>()?
+            .join(", ");
+        let params = (0..keys.len())
+            .map(|i| format!("&key_{i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let condition = keys
+            .iter()
+            .enumerate()
+            .map(|(i, c)| format!("{} = ${}", quote_identifier(&c.name), i + 1))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        let get = format!("SELECT * FROM {sql_table} WHERE {condition}");
+        let delete = format!("DELETE FROM {sql_table} WHERE {condition}");
+        code.push_str(&format!(r#"pub async fn get_{function}(client: &Client, {args}) -> Result<{row}, tokio_postgres::Error> {{
+    let row = client.query_one({get:?}, &[{params}]).await?;
+    Ok({row} {{ {mapping} }})
+}}
+pub async fn delete_{function}(client: &Client, {args}) -> Result<bool, tokio_postgres::Error> {{
+    Ok(client.execute({delete:?}, &[{params}]).await? > 0)
+}}
+"#));
+        let writable = table
+            .columns
+            .iter()
+            .filter(|c| !c.generated && !c.identity && !table.primary_key.contains(&c.name))
+            .collect::<Vec<_>>();
+        if !writable.is_empty() {
+            let assignments = writable
+                .iter()
+                .enumerate()
+                .map(|(i, c)| format!("{} = ${}", quote_identifier(&c.name), i + 1))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let condition = keys
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    format!(
+                        "{} = ${}",
+                        quote_identifier(&c.name),
+                        writable.len() + i + 1
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" AND ");
+            let params = writable
+                .iter()
+                .chain(keys.iter())
+                .map(|c| format!("&entity.{}", field_name(&c.name)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let update =
+                format!("UPDATE {sql_table} SET {assignments} WHERE {condition} RETURNING *");
+            code.push_str(&format!(r#"pub async fn update_{function}(client: &Client, entity: &{row}) -> Result<{row}, tokio_postgres::Error> {{
+    let row = client.query_one({update:?}, &[{params}]).await?;
+    Ok({row} {{ {mapping} }})
+}}
+"#));
+        }
+    }
+    let order = if table.primary_key.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " ORDER BY {}",
+            table
+                .primary_key
+                .iter()
+                .map(|k| quote_identifier(k))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let list = format!("SELECT * FROM {sql_table}{order} LIMIT $1 OFFSET $2");
+    code.push_str(&format!(r#"pub async fn list_{function}(client: &Client, limit: Option<i64>, offset: Option<i64>) -> Result<Vec<{row}>, tokio_postgres::Error> {{
+    let rows = client.query({list:?}, &[&limit, &offset]).await?;
+    rows.into_iter().map(|row| Ok({row} {{ {mapping} }})).collect()
+}}
+"#));
+    Ok(code)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
