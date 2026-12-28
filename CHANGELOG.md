@@ -1,5 +1,14 @@
 # Changes
 
+## 0.4.1
+
+- Automate crates.io publication from version tags using GitHub Actions and short-lived Trusted Publishing credentials.
+- Create GitHub releases from the matching changelog after successful registry publication.
+- Validate release tags, package contents, and PostgreSQL 16/17/18 compatibility before publishing, with source verification when retrying an interrupted release.
+- Update the README and website installation instructions to 0.4.1.
+
+The CLI, TLS, and safe regeneration behavior is unchanged from 0.4.0.
+
 ## 0.4.0
 
 Focused PostgreSQL-to-Rust generation:
