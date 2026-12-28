@@ -30,7 +30,6 @@ jobs:
       TEST_DATABASE_URL: postgres://orm_fixture:orm_fixture_only@localhost:5432/orm_fixture?sslmode=disable
       DATABASE_URL: postgres://orm_fixture:orm_fixture_only@localhost:5432/orm_fixture?sslmode=disable
       TEST_TLS_DATABASE_URL: postgres://orm_fixture:orm_fixture_only@localhost:5432/orm_fixture?sslmode=require
-      TEST_TLS_ROOT_CERT: ${{ runner.temp }}/orm-tls/ca.crt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
@@ -40,5 +39,7 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --all-targets
       - name: Configure private-CA TLS fixture
-        run: bash scripts/configure-tls-fixture.sh "${{ job.services.postgres.id }}" "$RUNNER_TEMP/orm-tls"
+        run: |
+          bash scripts/configure-tls-fixture.sh "${{ job.services.postgres.id }}" "$RUNNER_TEMP/orm-tls"
+          echo "TEST_TLS_ROOT_CERT=$RUNNER_TEMP/orm-tls/ca.crt" >> "$GITHUB_ENV"
       - run: cargo test --locked --all-targets -- --ignored --test-threads=1
