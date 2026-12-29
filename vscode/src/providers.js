@@ -143,7 +143,7 @@ async function duckdb(profile, schema, client, exec, sampleTable) {
     throw Error("Schema does not exist in this DuckDB file.");
   const s = literal(schema);
   const columns = await query(
-    `SELECT table_name, column_name, data_type, is_nullable, column_default, is_identity, is_generated FROM information_schema.columns WHERE table_schema=${s} AND table_catalog=current_database() ORDER BY table_name,ordinal_position LIMIT 10001`,
+    `SELECT c.table_name, c.column_name, c.data_type, c.is_nullable, c.column_default, c.is_identity, c.is_generated FROM information_schema.columns c JOIN information_schema.tables t ON t.table_catalog=c.table_catalog AND t.table_schema=c.table_schema AND t.table_name=c.table_name WHERE c.table_schema=${s} AND c.table_catalog=current_database() AND t.table_type='BASE TABLE' ORDER BY c.table_name,c.ordinal_position LIMIT 10001`,
   );
   const constraints = await query(
     `SELECT table_name, constraint_name, constraint_type, constraint_column_names, referenced_table, referenced_column_names FROM duckdb_constraints() WHERE schema_name=${s} AND database_name=current_database() ORDER BY table_name,constraint_index LIMIT 10001`,

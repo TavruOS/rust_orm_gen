@@ -73,6 +73,13 @@ async function main({ onSnapshot: capture = async () => {} } = {}) {
               `INSERT INTO parent VALUES ${Array.from({ length: 15 }, (_, n) => `(${n + 1},${n + 1})`).join(",")}; INSERT INTO child SELECT a,b,'preview example' FROM parent;`,
             ],
       );
+      if (id === "duckdb") {
+        cli(clients[id], [
+          "-no-init",
+          file,
+          'CREATE VIEW app.child_view AS SELECT * FROM app.child; CREATE VIEW app."parent view" AS SELECT * FROM app.parent; CREATE SCHEMA views_only; CREATE VIEW views_only.parent AS SELECT * FROM app.parent;',
+        ]);
+      }
       const before = hash(await fs.readFile(file));
       const snapshot = await P.inspect({ provider: id, file }, schema, clients);
       assert.equal(snapshot.tables.length, 2, id);
@@ -97,6 +104,42 @@ async function main({ onSnapshot: capture = async () => {} } = {}) {
         before,
         id + " inspection is read-only",
       );
+      if (id === "duckdb") {
+        assert.deepEqual(
+          snapshot.tables.map((table) => table.name),
+          ["child", "parent"],
+          "views must not enter the base-table catalog",
+        );
+        const sample = await P.sample(
+          { provider: id, file },
+          schema,
+          "child",
+          clients,
+        );
+        assert.equal(
+          sample.rows.length,
+          10,
+          "views do not block selected-table data previews",
+        );
+        assert.deepEqual(sample.columns, ["a", "b", "note"]);
+        await assert.rejects(
+          P.sample({ provider: id, file }, schema, "child_view", clients),
+          /missing or inaccessible/,
+          "unsupported views cannot be sampled as tables",
+        );
+        const viewsOnly = await P.inspect(
+          { provider: id, file },
+          "views_only",
+          clients,
+        );
+        assert.deepEqual(
+          viewsOnly.tables,
+          [],
+          "a schema containing only views has an empty base-table catalog",
+        );
+        assert.deepEqual(viewsOnly.catalog.keys, []);
+        assert.deepEqual(viewsOnly.catalog.relationships, []);
+      }
       await onSnapshot(id, snapshot, { provider: id, file });
       assert.equal(
         hash(await fs.readFile(file)),
