@@ -34,6 +34,8 @@ In Settings, search for **Rust ORM Designer** to find the path controls. In Remo
 
 *Select imported tables to preview typed row models. The [models-only workflow](typed-models.md) writes source files without database clients, codecs or CRUD.*
 
+DuckDB imports base tables only. Views are excluded from column discovery and do not block table inspection, data previews or generation. A schema containing only views opens with an empty table list.
+
 DuckDB opens in read-only safe mode with startup scripts disabled. Inspection does not create a missing file or execute schema changes. If another application holds a write lock, close its database connection before reconnecting here. Unsupported or oversized metadata produces an error rather than an incomplete saved design.
 
 Reference: [DuckDB CLI](https://duckdb.org/docs/current/clients/cli/overview).
