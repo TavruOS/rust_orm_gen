@@ -68,7 +68,7 @@ The work directory must not exist. The script removes its disposable database on
 
 Rerun the failed workflow. If the crate is already published, the workflow downloads it, verifies its registry checksum, and requires `.cargo_vcs_info.json` to identify the exact clean tag commit before skipping the upload and continuing to GitHub release creation. It refuses a yanked version, checksum mismatch, or different/dirty source commit.
 
-An existing public GitHub release is preserved, including any manually edited notes. An existing draft requires manual review before publication. HTTP errors other than a missing registry version fail the job rather than being treated as permission to publish.
+An existing public GitHub release preserves its notes and binaries, but the workflow downloads its original ZIP/VSIX/checksum assets and verifies completeness, hashes, identity, and matching CLI payloads before succeeding. Missing or corrupt assets fail with recovery guidance; no public assets are overwritten. Released archives are checked against their own released manifests, not newly rebuilt archive hashes. CI artifacts may be replaced on reruns. An existing draft requires manual review before publication. HTTP errors other than a missing registry version fail the job rather than being treated as permission to publish.
 
 Do not move an already published version tag or attempt to replace an immutable crates.io version. Fix source/package issues in a new version.
 

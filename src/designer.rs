@@ -1,32 +1,34 @@
-//! Read-only catalog document for the VS Code designer. No application rows are read.
+//! Catalog discovery and explicit bounded data sampling for the VS Code designer.
 use crate::{discovery, error::OrmError};
-use serde::Serialize;
-use tokio_postgres::{Client, IsolationLevel};
+use serde::{Deserialize, Serialize};
+use tokio_postgres::{Client, IsolationLevel, Transaction};
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DesignerSchema {
-    format_version: u8,
-    schema: String,
-    tables: Vec<DesignerTable>,
-    catalog: discovery::SchemaSnapshot,
+    pub format_version: u8,
+    pub schema: String,
+    pub tables: Vec<DesignerTable>,
+    pub catalog: discovery::SchemaSnapshot,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DesignerTable {
-    name: String,
-    columns: Vec<DesignerColumn>,
+    pub name: String,
+    pub columns: Vec<DesignerColumn>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DesignerColumn {
-    name: String,
-    data_type: String,
-    nullable: bool,
-    default: Option<String>,
-    identity: bool,
-    generated: bool,
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+    pub default: Option<String>,
+    #[serde(default)]
+    pub identity: bool,
+    #[serde(default)]
+    pub generated: bool,
 }
 
 pub async fn inspect(client: &mut Client, schema: &str) -> Result<DesignerSchema, OrmError> {
@@ -42,13 +44,46 @@ pub async fn inspect(client: &mut Client, schema: &str) -> Result<DesignerSchema
     transaction
         .batch_execute("SET LOCAL statement_timeout = '5s'")
         .await?;
+    let snapshot = inspect_transaction(&transaction, schema).await?;
+    transaction.commit().await?;
+    snapshot.ok_or_else(|| OrmError::ParseError("Schema is missing or inaccessible".into()))
+}
+
+pub async fn inspect_optional(
+    client: &mut Client,
+    schema: &str,
+) -> Result<Option<DesignerSchema>, OrmError> {
+    let transaction = client
+        .build_transaction()
+        .read_only(true)
+        .isolation_level(IsolationLevel::RepeatableRead)
+        .start()
+        .await?;
+    transaction
+        .batch_execute("SET LOCAL statement_timeout = '5s'")
+        .await?;
+    let snapshot = inspect_transaction(&transaction, schema).await?;
+    transaction.commit().await?;
+    Ok(snapshot)
+}
+
+pub(crate) async fn inspect_transaction(
+    transaction: &Transaction<'_>,
+    schema: &str,
+) -> Result<Option<DesignerSchema>, OrmError> {
+    if schema.is_empty() || schema.len() > 63 || schema.contains('\0') {
+        return Err(OrmError::ParseError("Invalid schema selection".into()));
+    }
     let accessible = transaction
         .query_opt(
             "SELECT has_schema_privilege(oid,'USAGE') FROM pg_namespace WHERE nspname=$1",
             &[&schema],
         )
         .await?;
-    if !accessible.is_some_and(|row| row.get::<_, bool>(0)) {
+    let Some(accessible) = accessible else {
+        return Ok(None);
+    };
+    if !accessible.get::<_, bool>(0) {
         return Err(OrmError::ParseError(
             "Schema is missing or inaccessible".into(),
         ));
@@ -81,12 +116,83 @@ pub async fn inspect(client: &mut Client, schema: &str) -> Result<DesignerSchema
             });
         }
     }
-    let catalog = discovery::discover_transaction(&transaction, &[schema.into()]).await?;
-    transaction.commit().await?;
-    Ok(DesignerSchema {
+    let catalog = discovery::discover_transaction(transaction, &[schema.into()]).await?;
+    if tables.len() > 200 {
+        return Err(OrmError::ParseError("Designer table limit exceeded".into()));
+    }
+    Ok(Some(DesignerSchema {
         format_version: 1,
         schema: schema.into(),
         tables,
         catalog,
-    })
+    }))
+}
+
+/// Explicit, bounded application-data read for the designer's selected table.
+pub async fn sample(
+    client: &mut Client,
+    schema: &str,
+    table: &str,
+) -> Result<serde_json::Value, OrmError> {
+    let tx = client.build_transaction().read_only(true).start().await?;
+    tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='1s'")
+        .await?;
+    let catalog = inspect_transaction(&tx, schema)
+        .await?
+        .ok_or_else(|| OrmError::ParseError("Schema is inaccessible".into()))?;
+    let selected = catalog
+        .tables
+        .iter()
+        .find(|t| t.name == table)
+        .ok_or_else(|| OrmError::ParseError("Selected table is missing or inaccessible".into()))?;
+    let columns: Vec<_> = selected
+        .columns
+        .iter()
+        .take(100)
+        .map(|c| c.name.clone())
+        .collect();
+    if columns.is_empty() {
+        return Ok(serde_json::json!({"columns":[],"rows":[],"note":"No visible columns."}));
+    }
+    let quote = crate::crud::quote_identifier;
+    let fields = columns
+        .iter()
+        .map(|c| format!("left({}::text,1000)", quote(c)))
+        .collect::<Vec<_>>()
+        .join(",");
+    let order = catalog
+        .catalog
+        .keys
+        .iter()
+        .find(|k| k.table == table && k.schema == schema && k.primary)
+        .map(|k| {
+            format!(
+                " ORDER BY {}",
+                k.columns
+                    .iter()
+                    .map(|c| quote(c))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        })
+        .unwrap_or_default();
+    let sql = format!(
+        "SELECT {fields} FROM {}.{}{order} LIMIT 10",
+        quote(schema),
+        quote(table)
+    );
+    let rows = tx
+        .query(&sql, &[])
+        .await?
+        .iter()
+        .map(|row| {
+            (0..columns.len())
+                .map(|i| row.get::<_, Option<String>>(i))
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    tx.commit().await?;
+    Ok(
+        serde_json::json!({"columns":columns,"rows":rows,"note":format!("Up to 10 rows; {}. At most 100 columns; cells capped at 1,000 characters.",if order.is_empty(){"order is unspecified"}else{"primary-key order"})}),
+    )
 }

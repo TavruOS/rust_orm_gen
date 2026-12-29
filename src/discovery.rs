@@ -8,6 +8,8 @@ pub struct Key {
     pub name: String,
     pub columns: Vec<String>,
     pub primary: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub referenceable: Option<bool>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ColumnPair {
@@ -40,7 +42,7 @@ const KEYS: &str = r#"
 SELECT n.nspname::text,c.relname::text,ic.relname::text,i.indisprimary,
  ARRAY(SELECT a.attname::text FROM unnest(i.indkey::smallint[]) WITH ORDINALITY k(attnum,ord)
  JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.attnum
- WHERE k.ord<=i.indnkeyatts ORDER BY k.ord)
+ WHERE k.ord<=i.indnkeyatts ORDER BY k.ord), i.indimmediate
 FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace
 JOIN pg_class ic ON ic.oid=i.indexrelid
 WHERE i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL
@@ -118,6 +120,7 @@ pub(crate) async fn discover_transaction(
             name: r.get(2),
             primary: r.get(3),
             columns: r.get(4),
+            referenceable: Some(r.get(5)),
         })
         .collect();
     let rows = transaction.query(FKS, &[&schemas]).await?;

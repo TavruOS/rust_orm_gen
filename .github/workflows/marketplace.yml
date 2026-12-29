@@ -45,7 +45,7 @@ jobs:
         run: |
           python3 scripts/release.py prepare --tag "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/notes.md"
           gh release view "$RELEASE_TAG" --json isDraft,isPrerelease --jq 'if .isDraft or .isPrerelease then error("release must be public and stable") else "Release is public and stable" end'
-          gh release download "$RELEASE_TAG" --pattern '*.vsix' --pattern 'SHA256SUMS-*.txt' --dir dist
+          gh release download "$RELEASE_TAG" --pattern '*.vsix' --pattern '*.zip' --pattern 'SHA256SUMS-*.txt' --dir dist
           python3 scripts/verify-marketplace-packages.py "$RELEASE_TAG"
       - name: Publish the verified VSIX files using Trusted Publishing
         working-directory: vscode

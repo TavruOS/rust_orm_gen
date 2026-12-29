@@ -56,15 +56,33 @@
     // Standard SQL string literals; explicitly set standard_conforming_strings in the preview.
     return " DEFAULT " + value;
   }
-  function empty(schema = "public") {
+  function empty(schema = "public", dialect = "postgres") {
     return {
+      ...(dialect !== "postgres" ? { dialect } : {}),
       formatVersion: 1,
       schema,
       tables: [],
       catalog: { keys: [], relationships: [] },
     };
   }
-  function validate(doc) {
+  function referenceKeys(doc, table, column) {
+    return doc.catalog.keys.filter(
+      (key) =>
+        key.schema === doc.schema &&
+        key.table === table.name &&
+        key.columns.length === 1 &&
+        key.columns[0] === column.name,
+    );
+  }
+  function canReference(doc, table, column) {
+    return table.draft
+      ? table.columns.filter((col) => col.primaryKey).length === 1 &&
+          !!column.primaryKey
+      : referenceKeys(doc, table, column).some(
+          (key) => key.referenceable === true,
+        );
+  }
+  function validate(doc, { allowUnverifiedReferences = true } = {}) {
     if (
       !doc ||
       doc.formatVersion !== 1 ||
@@ -75,11 +93,36 @@
       !Array.isArray(doc.catalog.relationships)
     )
       throw Error("Unsupported or oversized design document.");
-    identifier(doc.schema);
+    const dialect = doc.dialect || "postgres";
+    if (
+      ![
+        "postgres",
+        "duckdb",
+        "mariadb",
+        "sqlite",
+        "chromadb",
+        "pinecone",
+        "qdrant",
+        "weaviate",
+        "milvus",
+      ].includes(dialect)
+    )
+      throw Error("Unsupported database dialect.");
+    const catalogName = (value) => {
+      if (dialect === "postgres") return identifier(value);
+      if (
+        typeof value !== "string" ||
+        !value.trim() ||
+        BufferLength(value) > 1024 ||
+        value.includes("\0")
+      )
+        throw Error("Invalid catalog name.");
+    };
+    catalogName(doc.schema);
     const names = new Set();
     let columns = 0;
     for (const table of doc.tables) {
-      identifier(table.name);
+      catalogName(table.name);
       if (
         table.position &&
         (!Number.isFinite(table.position.x) ||
@@ -95,7 +138,7 @@
       names.add(table.name);
       const fields = new Set();
       for (const col of table.columns) {
-        identifier(col.name);
+        catalogName(col.name);
         if (
           ++columns > 10000 ||
           fields.has(col.name) ||
@@ -105,6 +148,8 @@
           throw Error("Invalid or duplicate column.");
         fields.add(col.name);
         if (table.draft || col.draft) {
+          if (dialect !== "postgres")
+            throw Error("This database provider supports exploration only.");
           if (!validType(col.dataType))
             throw Error("Choose a supported PostgreSQL type.");
           defaultSql(col.default);
@@ -137,15 +182,19 @@
         );
         if (!field || field.dataType !== col.dataType)
           throw Error("Foreign keys must reference a compatible column.");
-        const keys = target.draft
-          ? [target.columns.filter((c) => c.primaryKey).map((c) => c.name)]
-          : doc.catalog.keys
-              .filter((k) => k.schema === doc.schema && k.table === target.name)
-              .map((k) => k.columns);
-        if (!keys.some((k) => k.length === 1 && k[0] === field.name))
+        if (!canReference(doc, target, field)) {
+          const unverified =
+            !target.draft &&
+            referenceKeys(doc, target, field).some(
+              (key) => key.referenceable === undefined,
+            );
+          if (unverified && allowUnverifiedReferences) continue;
           throw Error(
-            "New relationships require a single-column primary or unique key.",
+            unverified
+              ? "Foreign-key eligibility is unknown in this saved design. Save your draft, then reload the database to verify an immediate primary or unique key before exporting SQL."
+              : "New relationships require a single-column, non-deferrable primary or unique key.",
           );
+        }
       }
     for (const key of doc.catalog.keys) {
       if (
@@ -153,7 +202,9 @@
         typeof key.schema !== "string" ||
         typeof key.table !== "string" ||
         !Array.isArray(key.columns) ||
-        key.columns.some((c) => typeof c !== "string")
+        key.columns.some((c) => typeof c !== "string") ||
+        (key.referenceable !== undefined &&
+          typeof key.referenceable !== "boolean")
       )
         throw Error("Invalid catalog key.");
     }
@@ -184,7 +235,9 @@
     );
   }
   function migration(doc) {
-    validate(doc);
+    if (doc.dialect && doc.dialect !== "postgres")
+      throw Error("Migration SQL is available for PostgreSQL designs only.");
+    validate(doc, { allowUnverifiedReferences: false });
     const qtable = (name) => identifier(doc.schema) + "." + identifier(name);
     const statements = [];
     for (const table of doc.tables.filter((t) => t.draft)) {
@@ -290,6 +343,7 @@
     identifier,
     types,
     validType,
+    canReference,
     validate,
     migration,
     empty,

@@ -62,3 +62,37 @@ test("unrecognized catalog payloads and unsupported formats fail", () => {
   doc.catalog.relationships = [{ columns: [null] }];
   assert.throws(() => M.validate(doc));
 });
+test("imported FK targets require immediate unique keys while legacy drafts remain readable", () => {
+  const doc = M.empty("public");
+  const parent = {
+    name: "parent",
+    columns: [{ name: "id", dataType: "bigint", nullable: false }],
+  };
+  const child = {
+    name: "child",
+    draft: true,
+    columns: [{
+      name: "parent_id", dataType: "bigint", nullable: true,
+      reference: { table: "parent", column: "id" },
+    }],
+  };
+  doc.tables = [parent, child];
+  const key = { schema: "public", table: "parent", columns: ["id"] };
+  doc.catalog.keys = [key];
+  const original = structuredClone(doc);
+  assert.equal(M.validate(doc), doc);
+  assert.deepEqual(doc, original, "opening a legacy document preserves its draft reference");
+  assert.equal(M.canReference(doc, parent, parent.columns[0]), false);
+  assert.throws(() => M.migration(doc), /eligibility is unknown.*reload the database/);
+  for (const primary of [false, true]) {
+    key.primary = primary;
+    key.referenceable = false;
+    assert.equal(M.canReference(doc, parent, parent.columns[0]), false);
+    assert.throws(() => M.migration(doc), /non-deferrable/);
+    key.referenceable = true;
+    assert.equal(M.canReference(doc, parent, parent.columns[0]), true);
+    assert.match(M.migration(doc), /REFERENCES "public"\."parent" \("id"\)/);
+  }
+  key.referenceable = "true";
+  assert.throws(() => M.validate(doc), /non-deferrable|Invalid catalog key/);
+});

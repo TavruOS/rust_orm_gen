@@ -112,8 +112,8 @@ fn is_keyword(name: &str) -> bool {
         "self", "super", "crate", "Self", "type", "match", "ref", "async", "await", "fn", "pub",
         "use", "mod", "move", "loop", "in", "where", "const", "static", "trait", "impl", "enum",
         "struct", "let", "if", "else", "return", "for", "while", "break", "continue", "as", "dyn",
-        "extern", "unsafe", "true", "false", "abstract", "become", "box", "do", "final", "macro",
-        "override", "priv", "typeof", "unsized", "virtual", "yield", "try",
+        "gen", "extern", "unsafe", "true", "false", "abstract", "become", "box", "do", "final",
+        "macro", "override", "priv", "typeof", "unsized", "virtual", "yield", "try",
     ]
     .contains(&name)
 }

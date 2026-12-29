@@ -1,0 +1,596 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const http = require("node:http");
+const { once } = require("node:events");
+const { createHash } = require("node:crypto");
+const { execFile, execFileSync } = require("node:child_process");
+const { promisify } = require("node:util");
+const { chromium } = require("@playwright/test");
+const { harness } = require("./vscode-harness");
+const P = require("../src/providers");
+const D = require("../src/design-document");
+const M = require("../media/model");
+const root = path.resolve(__dirname, "../..");
+const output = path.join(root, "vscode/guides/images/workflows");
+const cli =
+  process.env.ORM_CLI_PATH || path.join(root, "target/release/rust_orm_gen");
+const execute = promisify(execFile);
+const docker = (args) =>
+  execFileSync("docker", args, {
+    encoding: "utf8",
+    timeout: 60000,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+const assets = {
+  "/": "designer.html",
+  "/designer.css": "designer.css",
+  "/model.js": "model.js",
+  "/designer.js": "designer.js",
+};
+const shots = [];
+let browser, origin;
+async function snapshot(page, name, evidence) {
+  await page
+    .locator('#controls[aria-busy="false"]')
+    .waitFor({ timeout: 180000 });
+  const visible = await page.locator("body").innerText();
+  for (const secret of [
+    "orm_fixture_only",
+    "fixture_read_only",
+    "fixture-vector-token",
+    "fixture-cloud-token",
+  ])
+    assert.ok(
+      !visible.includes(secret),
+      "credential must not appear in capture",
+    );
+  const file = path.join(output, name + ".png");
+  await page.screenshot({ path: file, fullPage: true });
+  shots.push({
+    file: name + ".png",
+    evidence,
+    sha256: createHash("sha256")
+      .update(await fs.readFile(file))
+      .digest("hex"),
+  });
+  console.log("Captured", name);
+}
+async function editor(initial) {
+  const cleanups = [];
+  const h = await harness(
+    { after: (callback) => cleanups.push(callback) },
+    initial,
+  );
+  h.vscode.workspace.getConfiguration = () => ({
+    get: (key, fallback) =>
+      ({
+        cliPath: cli,
+        duckdbPath: process.env.DUCKDB_CLI || "duckdb",
+        mariadbPath: process.env.MARIADB_CLI || "mariadb",
+        sqlitePath: process.env.SQLITE_CLI || "sqlite3",
+      })[key] || fallback,
+  });
+  h.cli.models = ({ binary, args, options }) => execute(binary, args, options);
+  const page = await browser.newPage({
+    viewport: { width: 1660, height: 1080 },
+    deviceScaleFactor: 1,
+  });
+  const post = h.panel.webview.postMessage;
+  h.panel.webview.postMessage = async (message) => {
+    await post(message);
+    if (!page.isClosed())
+      await page.evaluate(
+        (message) => window.postMessage(message, "*"),
+        message,
+      );
+    return true;
+  };
+  await page.exposeFunction("designerHost", (message) =>
+    h.panel.handle(message),
+  );
+  await page.addInitScript(() => {
+    let state;
+    window.acquireVsCodeApi = () => ({
+      getState: () => state,
+      setState: (value) => {
+        state = structuredClone(value);
+      },
+      postMessage: (message) => {
+        window.designerHost(message).catch((error) => {
+          window.captureError = error.message;
+        });
+      },
+    });
+  });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await page.goto(origin);
+      break;
+    } catch (error) {
+      if (
+        attempt === 4 ||
+        !/ERR_NETWORK_CHANGED|chrome-error:\/\/chromewebdata/.test(
+          String(error.message),
+        )
+      )
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await page.goto("about:blank");
+    }
+  }
+  await page.locator('#controls[aria-busy="false"]').waitFor();
+  const click = async (id) => {
+    await page.locator("#" + id).click();
+    await page
+      .locator('#controls[aria-busy="false"]')
+      .waitFor({ timeout: 180000 });
+    assert.equal(await page.evaluate(() => window.captureError), undefined);
+  };
+  const close = async () => {
+    h.panel.dispose();
+    await page.close();
+    for (const cleanup of cleanups) await cleanup();
+  };
+  return { h, page, click, close };
+}
+async function connect(view, profile) {
+  const { h, click } = view;
+  if (profile.file) h.folders.push([h.uri(profile.file)]);
+  else {
+    h.inputs.push(profile.url);
+    if (P.provider(profile.provider).kind === "collections") {
+      if (profile.provider === "chromadb")
+        h.inputs.push(profile.tenant || "default_tenant");
+      h.inputs.push(profile.token || "");
+    } else {
+      if (profile.ca) {
+        h.picks.push("Choose a private CA PEM");
+        h.folders.push([h.uri(profile.ca)]);
+      } else h.picks.push("System certificate authorities");
+    }
+  }
+  h.picks.push("Use for this session only");
+  await click("connect");
+  assert.ok(
+    h.editor.sessions.has(h.panel.read().connectionProfileId),
+    h.panel.errors().join("\n"),
+  );
+}
+async function providerCapture(id, doc, profile) {
+  const view = await editor(D.createDesign(doc.schema, false, id));
+  try {
+    await connect(view, profile);
+    assert.equal(view.h.panel.read().baseline.tables.length, doc.tables.length);
+    await view.click("fit");
+    if (id === "duckdb" || id === "mariadb" || id === "sqlite") {
+      await view.page
+        .getByRole("button", { name: "child", exact: true })
+        .click();
+      await view.page
+        .locator("#relationships details")
+        .first()
+        .evaluate((node) => (node.open = true));
+    }
+    await snapshot(
+      view.page,
+      id,
+      ["pinecone", "milvus"].includes(id)
+        ? "Documented API contract example through real local HTTP; no hosted account or live Milvus server"
+        : "Live disposable " +
+            P.provider(id).label +
+            " fixture through the actual provider and extension-host logic",
+    );
+    await view.click("view-code");
+    await view.page.locator("#include-crud").uncheck();
+    await view.click("preview-code");
+    assert.equal(
+      view.h.panel.errors().length,
+      0,
+      view.h.panel.errors().join("\n"),
+    );
+    const files = view.h.panel.messages.findLast(
+      (message) => message.type === "code",
+    )?.files;
+    assert.ok(files?.length);
+    const model = files.find(
+      (file) => !["mod.rs", "__orm_model_types.rs"].includes(file.name),
+    );
+    assert.ok(model);
+    await view.page.locator("#code-file").selectOption(model.name);
+    await snapshot(
+      view.page,
+      "models-" + id,
+      "Actual CLI models-only output from refreshed " +
+        P.provider(id).label +
+        " fixture metadata; no clients or CRUD",
+    );
+    if (id === "sqlite") {
+      await view.page.locator("#include-crud").check();
+      await view.click("preview-code");
+      assert.equal(
+        view.h.panel.errors().length,
+        0,
+        view.h.panel.errors().join("\n"),
+      );
+      await view.page.locator("#code-file").selectOption("parent_crud.rs");
+      await snapshot(
+        view.page,
+        "crud-sqlite",
+        "Actual generated SQLite SQLx CRUD from live composite-key metadata; no data writes executed by the designer",
+      );
+    }
+  } finally {
+    await view.close();
+  }
+}
+async function postgres() {
+  let container;
+  let view;
+  try {
+    container = docker([
+      "run",
+      "-d",
+      "--rm",
+      "-e",
+      "POSTGRES_USER=orm_fixture",
+      "-e",
+      "POSTGRES_PASSWORD=orm_fixture_only",
+      "-e",
+      "POSTGRES_DB=orm_fixture",
+      "-p",
+      "127.0.0.1::5432",
+      "postgres:17-bookworm",
+    ]).trim();
+    let ready = false;
+    for (let n = 0; n < 60; n++) {
+      try {
+        docker([
+          "exec",
+          container,
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "orm_fixture",
+          "-d",
+          "orm_fixture",
+        ]);
+        ready = true;
+        break;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+    assert.ok(ready, "PostgreSQL fixture ready");
+    const port = docker(["port", container, "5432/tcp"])
+      .trim()
+      .split(":")
+      .at(-1);
+    const url = `postgres://orm_fixture:orm_fixture_only@localhost:${port}/orm_fixture?sslmode=disable`;
+    const schema = "codegen_demo";
+    const sql = (text) =>
+      execFileSync(
+        "docker",
+        [
+          "exec",
+          "-i",
+          container,
+          "psql",
+          "-v",
+          "ON_ERROR_STOP=1",
+          "-U",
+          "orm_fixture",
+          "-d",
+          "orm_fixture",
+        ],
+        {
+          input: text,
+          encoding: "utf8",
+          timeout: 30000,
+          stdio: ["pipe", "pipe", "pipe"],
+        },
+      );
+    const seed = M.example();
+    seed.schema = schema;
+    sql(M.migration(seed));
+    sql(
+      "INSERT INTO codegen_demo.customers(name,email) SELECT 'Demo customer '||n,'demo'||n||'@example.com' FROM generate_series(1,15) n;",
+    );
+    view = await editor(D.createDesign(schema));
+    const { h, page, click } = view;
+    const real = ({ args, options }) =>
+      execute(cli, args, {
+        ...options,
+        env: { ...process.env, DATABASE_URL: url },
+      });
+    for (const command of [
+      "inspect",
+      "plan",
+      "apply",
+      "history",
+      "generate",
+      "sample",
+    ])
+      h.cli[command] = real;
+    const evidence =
+      "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture";
+    await snapshot(
+      page,
+      "start",
+      "Empty durable design in rendered webview; native VS Code API bridge simulated",
+    );
+    await connect(view, { provider: "postgres", url });
+    await page.getByRole("button", { name: "customers", exact: true }).click();
+    const add = async (name) => {
+      await page.locator("#column-name").fill(name);
+      await page.locator("#column-type").selectOption("text");
+      await page.locator("#nullable").check();
+      await page
+        .getByRole("button", { name: "Add column", exact: true })
+        .click();
+      await page.locator('#controls[aria-busy="false"]').waitFor();
+      assert.ok(
+        h.panel
+          .read()
+          .design.tables.find((t) => t.name === "customers")
+          .columns.some((c) => c.name === name && c.draft),
+      );
+    };
+    const review = async (description) => {
+      h.inputs.push(description);
+      h.information.push("Save migration");
+      await click("sql");
+      assert.equal(
+        h.panel.read().pendingMigration?.status,
+        "planned",
+        h.panel.errors().join("\n"),
+      );
+    };
+    await page
+      .locator("#data-grid tbody tr")
+      .first()
+      .waitFor()
+      .catch(async (error) => {
+        throw Error(
+          error.message +
+            " Data panel: " +
+            (await page.locator("#data-note").innerText()) +
+            " Host data states: " +
+            JSON.stringify(
+              h.panel.messages
+                .filter((m) => m.type === "data")
+                .map((m) => ({
+                  error: m.error,
+                  columns: m.data?.columns,
+                  rows: m.data?.rows?.length,
+                  requestId: m.requestId,
+                  version: m.version,
+                })),
+            ),
+        );
+      });
+    await snapshot(
+      page,
+      "data-postgres",
+      "Actual read-only CLI sample of 10 fictional customer rows from the disposable PostgreSQL fixture",
+    );
+    await add("phone");
+    await click("fit");
+    await page
+      .locator("#relationships details")
+      .first()
+      .evaluate((node) => (node.open = true));
+    await snapshot(page, "postgres-design", evidence);
+    await review("Add optional customer phone");
+    await snapshot(page, "postgres-changes", evidence);
+    h.warnings.push("Apply migration");
+    await click("apply");
+    assert.equal(
+      h.panel.read().pendingMigration,
+      null,
+      h.panel.errors().join("\n"),
+    );
+    assert.ok(
+      h.panel
+        .read()
+        .baseline.tables.find((t) => t.name === "customers")
+        .columns.some((c) => c.name === "phone"),
+    );
+    await click("view-design");
+    await snapshot(page, "postgres-applied", evidence);
+    await click("view-history");
+    await page
+      .locator("#history-list")
+      .getByText("Add optional customer phone", { exact: false })
+      .waitFor();
+    await snapshot(page, "postgres-history", evidence);
+    await click("view-code");
+    await click("preview-code");
+    await page.locator("#code-file").selectOption("customers.rs");
+    assert.ok(
+      (await page.locator("#code-output").innerText()).includes(
+        "pub phone: Option<String>",
+      ),
+    );
+    await snapshot(page, "postgres-rust", evidence);
+    const generated = path.join(h.root, "generated");
+    const generate = async (mode, force = false) => {
+      h.folders.push([h.uri(generated)]);
+      h.picks.push(mode);
+      if (force) h.warnings.push("Regenerate");
+      await click("generate");
+    };
+    await generate("Generate safely (preserve changed files)");
+    await click("view-design");
+    assert.ok(
+      (
+        await fs.readFile(path.join(generated, "customers.rs"), "utf8")
+      ).includes("pub phone: Option<String>"),
+    );
+    await snapshot(page, "postgres-generated", evidence);
+    await generate("Check output without writing");
+    assert.match(await page.locator("#status").innerText(), /up to date/);
+    await snapshot(page, "postgres-check", evidence);
+    await fs.appendFile(
+      path.join(generated, "customers.rs"),
+      "\n// Example local edit.\n",
+    );
+    await generate("Generate safely (preserve changed files)");
+    assert.match(await page.locator("#status").innerText(), /differs/);
+    await snapshot(page, "postgres-protected", evidence);
+    await generate("Force regeneration (replace changed managed files)", true);
+    assert.ok(
+      !(
+        await fs.readFile(path.join(generated, "customers.rs"), "utf8")
+      ).includes("Example local edit"),
+    );
+    await snapshot(page, "postgres-force", evidence);
+    await add("support_note");
+    await review("Add optional customer support note");
+    h.cli.apply = async (call) => {
+      await real(call);
+      throw Error(
+        "Simulated connection interruption after server commit. Refresh to verify migration history.",
+      );
+    };
+    h.warnings.push("Apply migration");
+    await click("apply");
+    assert.equal(h.panel.read().pendingMigration.status, "attempted");
+    await snapshot(
+      page,
+      "postgres-recovery",
+      evidence +
+        "; post-commit connection interruption intentionally simulated",
+    );
+    h.cli.apply = real;
+    await click("refresh");
+    assert.equal(
+      h.panel.read().pendingMigration,
+      null,
+      h.panel.errors().join("\n"),
+    );
+    const history = JSON.parse(
+      (
+        await real({
+          args: [
+            "history",
+            "--project-id",
+            h.panel.read().projectId,
+            "--schema",
+            schema,
+          ],
+          options: { cwd: h.root },
+        })
+      ).stdout,
+    );
+    assert.equal(history.length, 2, "recovery must not duplicate DDL");
+    await click("view-design");
+    await add("region");
+    sql('ALTER TABLE "codegen_demo"."customers" ADD COLUMN "admin_note" text;');
+    h.inputs.push("Add customer region");
+    h.information.push("Save migration");
+    await click("sql");
+    assert.match(await page.locator("#status").innerText(), /drift/i);
+    assert.equal(h.panel.read().pendingMigration, null);
+    await snapshot(
+      page,
+      "postgres-drift",
+      evidence +
+        "; external additive DDL deliberately demonstrates stale-baseline rejection",
+    );
+  } finally {
+    if (view) await view.close();
+    if (container) docker(["rm", "-f", container]);
+  }
+}
+async function main() {
+  await fs.mkdir(output, { recursive: true });
+  const server = http.createServer(async (req, res) => {
+    if (!Object.hasOwn(assets, req.url)) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const name = assets[req.url];
+    let text = await fs.readFile(path.join(root, "vscode/media", name), "utf8");
+    if (name.endsWith(".html"))
+      text = text
+        .replaceAll("{{csp}}", "'self'")
+        .replaceAll("{{nonce}}", "docs-capture")
+        .replace(/\{\{(designer\.css|model\.js|designer\.js)\}\}/g, "/$1");
+    res.setHeader(
+      "Content-Type",
+      name.endsWith(".html")
+        ? "text/html"
+        : name.endsWith(".css")
+          ? "text/css"
+          : "text/javascript",
+    );
+    res.end(text);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  origin = "http://127.0.0.1:" + server.address().port;
+  browser = await chromium.launch({ headless: true });
+  try {
+    await postgres();
+    await require("./providers-integration").main({
+      onSnapshot: providerCapture,
+    });
+    await require("./vector-integration").main({ onSnapshot: providerCapture });
+    assert.equal(shots.length, 30);
+    const sourceHashes = {};
+    for (const file of [
+      "vscode/media/designer.html",
+      "vscode/media/designer.css",
+      "vscode/media/designer.js",
+      "vscode/media/model.js",
+      "vscode/src/extension.js",
+      "vscode/src/design-document.js",
+      "vscode/src/providers.js",
+      "vscode/src/vector-providers.js",
+      "src/models.rs",
+      "src/models/crud.rs",
+      "src/models/http.rs.txt",
+      "src/designer.rs",
+      "vscode/src/data-preview.js",
+    ])
+      sourceHashes[file] = createHash("sha256")
+        .update(await fs.readFile(path.join(root, file)))
+        .digest("hex");
+    await fs.writeFile(
+      path.join(output, "manifest.json"),
+      JSON.stringify(
+        {
+          formatVersion: 1,
+          capturedAt: new Date().toISOString(),
+          rendering:
+            "Actual current webview with real extension-host logic; native VS Code UI APIs simulated. No native auth/file/confirmation dialogs pictured.",
+          cliVersion: execFileSync(cli, ["--version"], {
+            encoding: "utf8",
+          }).trim(),
+          sourceHashes,
+          shots,
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+    console.log(
+      "Verified",
+      shots.length,
+      "workflow captures and source provenance.",
+    );
+  } finally {
+    await browser.close();
+    server.close();
+    server.closeAllConnections();
+    await once(server, "close");
+  }
+}
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

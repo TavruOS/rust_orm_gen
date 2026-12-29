@@ -46,3 +46,100 @@ async fn inspector_preserves_catalog_and_never_reads_application_rows() {
         .unwrap();
     task.abort();
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL"]
+async fn inspector_retains_deferrable_keys_and_marks_reference_eligibility() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    let task = tokio::spawn(connection);
+    client.batch_execute("CREATE SCHEMA designer_key_fixture; CREATE TABLE designer_key_fixture.keys(id bigint PRIMARY KEY DEFERRABLE, deferred_unique bigint UNIQUE DEFERRABLE, immediate_unique bigint UNIQUE); CREATE TABLE designer_key_fixture.immediate_pk(id bigint PRIMARY KEY);").await.unwrap();
+    let doc = rust_orm_gen::designer::inspect(&mut client, "designer_key_fixture")
+        .await
+        .unwrap();
+    let json = serde_json::to_value(doc).unwrap();
+    let keys = json["catalog"]["keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 4, "deferrable keys remain in the catalog");
+    for (name, referenceable) in [
+        ("keys_pkey", false),
+        ("keys_deferred_unique_key", false),
+        ("keys_immediate_unique_key", true),
+        ("immediate_pk_pkey", true),
+    ] {
+        let key = keys.iter().find(|key| key["name"] == name).unwrap();
+        assert_eq!(key["referenceable"], referenceable, "{name}");
+    }
+    client
+        .batch_execute("DROP SCHEMA designer_key_fixture CASCADE")
+        .await
+        .unwrap();
+    task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL"]
+async fn data_preview_is_bounded_ordered_quoted_and_distinct_from_catalog() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    let task = tokio::spawn(connection);
+    client.batch_execute("CREATE SCHEMA preview_fixture; CREATE TABLE preview_fixture.\"odd\"\";name\"(id integer PRIMARY KEY, note text, absent text); INSERT INTO preview_fixture.\"odd\"\";name\" SELECT x,repeat('x',2000),NULL FROM generate_series(20,1,-1) x;").await.unwrap();
+    let preview = rust_orm_gen::designer::sample(&mut client, "preview_fixture", "odd\";name")
+        .await
+        .unwrap();
+    assert_eq!(preview["rows"].as_array().unwrap().len(), 10);
+    assert_eq!(preview["rows"][0][0], "1");
+    assert_eq!(preview["rows"][0][1].as_str().unwrap().len(), 1000);
+    assert!(preview["rows"][0][2].is_null());
+    assert!(
+        rust_orm_gen::designer::sample(&mut client, "preview_fixture", "missing")
+            .await
+            .is_err()
+    );
+    let workspace = std::env::temp_dir().join(format!("orm-sample-check-{}", std::process::id()));
+    std::fs::create_dir_all(&workspace).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rust_orm_gen"))
+        .args([
+            "sample",
+            "--schema",
+            "preview_fixture",
+            "--table",
+            "odd\";name",
+        ])
+        .env("DATABASE_URL", &url)
+        .current_dir(&workspace)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        preview
+    );
+    assert_eq!(
+        std::fs::read_dir(&workspace).unwrap().count(),
+        0,
+        "sampling must not generate files"
+    );
+    std::fs::remove_dir(&workspace).unwrap();
+    assert_eq!(
+        client
+            .query_one("SELECT count(*) FROM preview_fixture.\"odd\"\";name\"", &[])
+            .await
+            .unwrap()
+            .get::<_, i64>(0),
+        20
+    );
+    client
+        .batch_execute("DROP SCHEMA preview_fixture CASCADE")
+        .await
+        .unwrap();
+    drop(client);
+    task.await.unwrap().unwrap();
+}

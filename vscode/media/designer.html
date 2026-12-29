@@ -11,109 +11,207 @@
     <title>Rust ORM Designer</title>
   </head>
   <body>
-    <header>
-      <div class="brand">
-        <span class="brand-icon">◈</span>
-        <div><strong>Rust ORM</strong><span>VISUAL DESIGNER</span></div>
-      </div>
-      <nav aria-label="Design actions">
-        <button id="connect">Load database</button><button id="new">New</button
-        ><button id="example">Example</button><button id="open">Open</button
-        ><button id="save">Save design</button
-        ><button id="sql">Preview SQL</button
-        ><button id="generate" class="primary">Generate Rust ↗</button>
-      </nav>
-    </header>
-    <main>
-      <aside class="explorer">
-        <div class="section-label">EXPLORER <span id="table-count"></span></div>
-        <h2 id="schema-name">app</h2>
-        <p class="subtle" id="source">Offline design</p>
-        <input
-          id="filter"
-          type="search"
-          aria-label="Filter tables"
-          placeholder="Find a table…"
-        />
-        <div id="tables"></div>
-        <button id="add-table" class="wide">＋ Add table</button>
-        <div class="hint">
-          Select tables for code generation. Select a card to inspect its
-          columns.
+    <fieldset id="controls" aria-label="Schema designer" disabled>
+      <header>
+        <div class="brand">
+          <span class="brand-icon">◈</span>
+          <div><strong>Rust ORM</strong><span>VISUAL DESIGNER</span></div>
         </div>
-        <div class="connection-status">
-          <span class="status-dot"></span
-          ><span id="connection-label">Design locally</span>
-        </div>
-      </aside>
-      <section class="workspace" aria-label="Schema diagram">
-        <div class="canvas-toolbar">
-          <div>
-            <span class="section-label">SCHEMA CANVAS</span>
-            <h1>Build the shape of your data.</h1>
-            <p id="summary">Tables, keys, and relationships in one place.</p>
+        <nav aria-label="Design actions">
+          <button id="connect">Connect</button
+          ><button id="refresh">Refresh</button><button id="new">New</button
+          ><button id="example" hidden>Example</button
+          ><button id="open">Open</button><button id="save">Save design</button
+          ><button id="sql">Review migration</button
+          ><button id="apply" class="primary" disabled>Apply migration</button
+          ><button id="generate" class="primary">Generate Rust ↗</button>
+        </nav>
+      </header>
+      <main>
+        <aside class="explorer">
+          <div class="section-label">
+            <b id="explorer-kind">EXPLORER</b>
+            <span id="table-count"></span>
           </div>
-          <div class="zoom">
-            <button id="zoom-out" aria-label="Zoom out">−</button
-            ><span id="zoom-level">100%</span
-            ><button id="zoom-in" aria-label="Zoom in">＋</button
-            ><button id="reset">Reset layout</button>
+          <h2 id="schema-name">app</h2>
+          <p class="subtle" id="source">Offline design</p>
+          <input
+            id="filter"
+            type="search"
+            aria-label="Filter tables"
+            placeholder="Find a table…"
+          />
+          <div id="tables"></div>
+          <button id="add-table" class="wide">＋ Add table</button>
+          <div class="hint" id="explorer-hint">
+            Select tables for code generation. Select a card to inspect its
+            columns.
           </div>
-        </div>
-        <div id="viewport">
-          <div id="surface">
-            <svg id="relations" aria-label="Foreign key relationships"></svg>
-            <div id="cards"></div>
+          <div class="connection-status">
+            <span class="status-dot"></span
+            ><span id="connection-label">Design locally</span>
           </div>
-        </div>
-        <footer>
-          <span id="status" role="status">Ready to design.</span
-          ><span>PostgreSQL → plain Rust</span>
-        </footer>
-      </section>
-      <aside class="inspector">
-        <div class="section-label">TABLE DETAILS</div>
-        <h2 id="selected-name">Select a table</h2>
-        <p class="subtle" id="selected-info">
-          Add tables and columns to shape your next migration.
-        </p>
-        <div id="column-list"></div>
-        <button id="remove-table" class="danger wide" hidden>
-          Remove draft table
-        </button>
-        <form id="column-form">
-          <h3>Add a column</h3>
-          <label for="column-name">Name</label
-          ><input
-            id="column-name"
-            required
-            maxlength="63"
-            placeholder="e.g. account_id"
-          /><label for="column-type">PostgreSQL type</label
-          ><select id="column-type"></select>
-          <div class="checks">
-            <label
-              ><input id="nullable" type="checkbox" checked /> Nullable</label
-            ><label
-              ><input id="primary-key" type="checkbox" /> Primary key</label
-            ><label><input id="identity" type="checkbox" /> Identity</label>
+        </aside>
+        <section class="workspace" aria-label="Schema diagram">
+          <div class="canvas-toolbar">
+            <div>
+              <span class="section-label">SCHEMA CANVAS</span>
+              <h1 id="designer-title">PostgreSQL schema designer</h1>
+              <p id="summary">Tables, keys, and relationships in one place.</p>
+            </div>
+            <div class="zoom">
+              <button id="zoom-out" aria-label="Zoom out">−</button
+              ><span id="zoom-level">100%</span
+              ><button id="zoom-in" aria-label="Zoom in">＋</button
+              ><button id="fit">Fit diagram</button
+              ><button id="reset">Auto layout</button>
+            </div>
           </div>
-          <label for="column-default"
-            >Default <span class="subtle">SQL literal or now()</span></label
-          ><input id="column-default" placeholder="No default" /><label
-            for="reference"
-            >References</label
-          ><select id="reference">
-            <option value="">No relationship</option></select
-          ><button type="submit" class="primary wide">Add column</button>
-        </form>
-        <div class="hint">
-          Imported columns are read-only. Design additive changes here; review
-          and apply migration SQL outside the designer. Rust generation uses the
-          live schema.
-        </div>
-      </aside>
-    </main>
+          <nav class="view-tabs" aria-label="Designer views">
+            <button id="view-design">Design</button
+            ><button id="view-changes">Changes</button
+            ><button id="view-history">Migration history</button
+            ><button id="view-code">Rust preview</button><span></span
+            ><button id="undo" aria-label="Undo design edit">↶</button
+            ><button id="redo" aria-label="Redo design edit">↷</button>
+          </nav>
+          <div id="workflow" class="workflow" role="status"></div>
+          <p id="provider-capabilities" class="workflow" hidden></p>
+          <div id="changes-view" class="details-view" hidden>
+            <h2>Pending migration</h2>
+            <p id="migration-state">
+              Review changes to create a saved migration.
+            </p>
+            <p class="hint">
+              Only additive changes are supported. Apply verifies the target and
+              saved baseline; DDL can acquire table locks.
+            </p>
+            <div id="changes-list"></div>
+          </div>
+          <div id="history-view" class="details-view" hidden>
+            <h2>Migration history</h2>
+            <div id="history-list">Connect and choose Migration history.</div>
+          </div>
+          <div id="code-view" class="details-view" hidden>
+            <h2>Generated Rust preview</h2>
+            <p id="code-help" class="hint">
+              Preview exact models and CRUD from selected live tables before
+              writing files. Apply draft schema additions first. Preview uses a
+              temporary directory and leaves your output directory unchanged.
+            </p>
+            <label id="crud-option"
+              ><input id="include-crud" type="checkbox" checked /> Include CRUD
+              functions</label
+            >
+            <div class="code-actions">
+              <button id="preview-code" class="primary">
+                Preview selected tables</button
+              ><button id="open-code" disabled>Open file in editor</button>
+            </div>
+            <label for="code-file">Generated file</label
+            ><select id="code-file" disabled></select>
+            <pre
+              id="code-output"
+              tabindex="0"
+              aria-label="Generated Rust source"
+            >
+Select live tables in the explorer, then preview.</pre>
+          </div>
+          <div id="viewport">
+            <div id="surface">
+              <svg id="relations" aria-label="Foreign key relationships"></svg>
+              <div id="cards"></div>
+            </div>
+          </div>
+          <section
+            id="data-panel"
+            aria-label="Selected table data"
+            class="data-panel"
+          >
+            <div class="data-toolbar">
+              <strong id="data-title">Data preview · up to 10 rows</strong
+              ><span></span
+              ><label id="data-namespace-label" hidden
+                >Namespace
+                <input
+                  id="data-namespace"
+                  value="__default__"
+                  maxlength="512" /></label
+              ><button id="data-refresh" type="button">Refresh rows</button>
+            </div>
+            <p id="data-note" role="status">
+              Select a connected live table to inspect up to 10 rows.
+            </p>
+            <div
+              class="data-scroll"
+              tabindex="0"
+              aria-label="Read-only query results"
+            >
+              <table id="data-grid">
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+          <footer>
+            <span id="status" role="status">Ready to design.</span
+            ><span id="workflow-tagline">PostgreSQL → plain Rust</span>
+          </footer>
+        </section>
+        <aside class="inspector">
+          <div class="section-label" id="inspector-kind">TABLE DETAILS</div>
+          <h2 id="selected-name">Select a table</h2>
+          <p class="subtle" id="selected-info">
+            Add tables and columns to shape your next migration.
+          </p>
+          <div id="column-list"></div>
+          <section
+            id="relationships"
+            aria-label="Table relationships"
+          ></section>
+          <button id="remove-table" class="danger wide" hidden>
+            Remove draft table
+          </button>
+          <button id="rename-table" class="wide" hidden>
+            Rename draft table
+          </button>
+          <form id="column-form">
+            <h3 id="column-form-title">Add a column</h3>
+            <label for="column-name">Name</label
+            ><input
+              id="column-name"
+              required
+              maxlength="63"
+              placeholder="e.g. account_id"
+            /><label for="column-type">PostgreSQL type</label
+            ><select id="column-type"></select>
+            <div class="checks">
+              <label
+                ><input id="nullable" type="checkbox" checked /> Nullable</label
+              ><label
+                ><input id="primary-key" type="checkbox" /> Primary key</label
+              ><label><input id="identity" type="checkbox" /> Identity</label>
+            </div>
+            <label for="column-default"
+              >Default <span class="subtle">SQL literal or now()</span></label
+            ><input id="column-default" placeholder="No default" /><label
+              for="reference"
+              >References</label
+            ><select id="reference">
+              <option value="">No relationship</option></select
+            ><button type="submit" class="primary wide">Add column</button
+            ><button type="button" id="cancel-column" class="wide" hidden>
+              Cancel edit
+            </button>
+          </form>
+          <div class="hint" id="inspector-hint">
+            Imported columns are read-only. Existing tables accept nullable
+            additions without defaults. Review and apply saved migrations here,
+            then generate Rust from the refreshed catalog.
+          </div>
+        </aside>
+      </main>
+    </fieldset>
     <dialog id="prompt-dialog">
       <form method="dialog">
         <label id="prompt-label" for="prompt-value"></label

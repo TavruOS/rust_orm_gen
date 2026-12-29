@@ -3,7 +3,7 @@ name = "rust_orm_gen"
 version = "0.5.0"
 authors = ["Tom Blanchard tomblanchard312@gmail.com"]
 edition = "2021"
-description = "PostgreSQL schema discovery, Rust model and CRUD scaffolding, and schema visualization"
+description = "Rust model and CRUD generation, database visualization, and safe PostgreSQL schema migrations"
 license = "MIT"
 repository = "https://github.com/TavruOS/rust_orm_gen"
 homepage = "https://tavruos.github.io/rust_orm_gen/"
@@ -23,3 +23,4 @@ uuid = { version = "1.0", features = ["serde"] }
 native-tls = "0.2"
 postgres-native-tls = "0.5"
 rust_decimal = { version = "1", features = ["db-tokio-postgres", "serde"] }
+sha2 = "0.11"
