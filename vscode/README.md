@@ -4,19 +4,15 @@ Explore a PostgreSQL schema, design additions visually, review migration SQL, an
 
 ![Rust ORM Designer with tables, foreign keys, and a new payment table](images/designer.png)
 
-## Install
+## Install the unpublished 0.5.0 preview
 
-Download the VSIX matching your platform from the [0.5.0 release](https://github.com/TavruOS/rust_orm_gen/releases/tag/v0.5.0), then use **Extensions: Install from VSIX** in VS Code. The Marketplace identifier is `TavruOS.rust-orm-designer`.
+The designer is available as a local/CI preview. Version 0.5.0 has not been published to crates.io, GitHub Releases, or the VS Code Marketplace. Download the matching platform artifact from the [verified native-package build](https://github.com/TavruOS/rust_orm_gen/actions/runs/52348571611) (GitHub sign-in required), extract its VSIX, then use **Extensions: Install from VSIX** in VS Code. CI artifacts expire; these preview downloads are not permanent release assets.
 
 Each platform package includes the prebuilt 0.5.0 CLI. Rust, Cargo, and a source checkout are not needed. Leave **Rust ORM Designer: Cli Path** empty to use the bundled executable. Open a trusted workspace and run **Rust ORM: Open Visual Designer** from the Command Palette.
 
 Supported packages: Linux x64 (glibc 2.35+ and OpenSSL 3), Windows x64, macOS Intel, and macOS Apple Silicon. VS Code 1.90 or newer is required. Browser-only workspaces and Alpine Linux are unsupported. For Remote SSH or containers, install the extension on the workspace host; it uses that host's platform package.
 
-To use the CLI separately, download its platform ZIP and checksum from the same release, extract it, and place the executable on your PATH. With Rust installed, the registry alternative is:
-
-```sh
-cargo install rust_orm_gen --version 0.5.0 --locked
-```
+To use the preview CLI separately, extract its platform ZIP and checksum from the same CI artifact and place the executable on your PATH. There is currently no crates.io installation command for 0.5.0.
 
 An explicit **Cli Path** overrides the bundled binary, for example when developing from a checkout or using another supported build. CLI versions before 0.5.0 lack the required `inspect` command.
 

@@ -17,7 +17,7 @@ The workflow filename is only `release.yml`, not its `.github/workflows/` path. 
 
 ## Publish a new version
 
-1. Update the version in `Cargo.toml` and refresh the lockfile with Cargo.
+1. Update `Cargo.toml` and refresh `Cargo.lock` with Cargo. Set the same version in `vscode/package.json` and `vscode/package-lock.json`, for example with `npm --prefix vscode version X.Y.Z --no-git-tag-version`. Native packaging rejects mismatched crate and extension versions.
 2. Add a nonempty `## X.Y.Z` section to `CHANGELOG.md`. This section becomes the GitHub release notes, with a crates.io install command prepended.
 3. Commit and push the changes to `main`.
 4. Create and push an annotated tag matching the manifest exactly:

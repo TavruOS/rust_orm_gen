@@ -2,6 +2,8 @@
 
 ## 0.5.0
 
+Unreleased; available as a local/CI preview.
+
 - Add a VS Code visual schema designer with table diagrams, foreign-key relationships, local design files, additive migration SQL preview, and safe Rust generation from live PostgreSQL.
 - Add a read-only `inspect` command that emits versioned JSON catalog metadata in a bounded repeatable-read transaction.
 - Verify fresh registry installs, TLS acceptance/rejection, safe regeneration, and generated application compilation/CRUD before GitHub release creation.

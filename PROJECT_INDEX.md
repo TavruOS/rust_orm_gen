@@ -10,6 +10,7 @@
 - [Current release changes](CHANGELOG.md)
 - [Automated releases and Trusted Publishing](RELEASING.md)
 - [User evaluation](USER_EVALUATION.md)
+- [0.5.0 release-readiness review](REVIEW_0.5.0.md)
 - [Historical review findings](REVIEW.md)
 - [License](LICENSE)
 
