@@ -119,29 +119,13 @@ async function main({ onSnapshot: capture = async () => {} } = {}) {
     }
     const certs = path.join(temp, "tls");
     await fs.mkdir(certs, { mode: 0o755 });
-    const cert = path.join(certs, "server.crt");
     const key = path.join(certs, "server.key");
     execFileSync(
-      "openssl",
-      [
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-days",
-        "1",
-        "-keyout",
-        key,
-        "-out",
-        cert,
-        "-subj",
-        "/CN=localhost",
-        "-addext",
-        "subjectAltName=DNS:localhost",
-      ],
+      "bash",
+      [path.resolve(__dirname, "../../scripts/create-tls-fixture.sh"), certs],
       { stdio: "ignore" },
     );
+    const ca = path.join(certs, "ca.crt");
     await fs.chmod(key, 0o644);
     const maria = docker([
       "run",
@@ -156,19 +140,27 @@ async function main({ onSnapshot: capture = async () => {} } = {}) {
       "mariadb@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0",
       "--ssl-cert=/fixture-tls/server.crt",
       "--ssl-key=/fixture-tls/server.key",
-      "--ssl-ca=/fixture-tls/server.crt",
+      "--ssl-ca=/fixture-tls/ca.crt",
     ]).trim();
     containers.push(maria);
     await ready(() => {
       try {
-        return docker([
-          "exec",
-          maria,
-          "mariadb-admin",
-          "-uroot",
-          "-pfixture_only",
-          "ping",
-        ]).includes("alive");
+        return (
+          docker([
+            "exec",
+            maria,
+            "mariadb",
+            "--protocol=tcp",
+            "--host=127.0.0.1",
+            "--skip-ssl",
+            "-uroot",
+            "-pfixture_only",
+            "--batch",
+            "--skip-column-names",
+            "--execute",
+            "SELECT 1",
+          ]).trim() === "1"
+        );
       } catch {
         return false;
       }
@@ -228,22 +220,79 @@ async function main({ onSnapshot: capture = async () => {} } = {}) {
       url: profile.url
         .replace("127.0.0.1", "localhost")
         .replace("?sslmode=disable", ""),
-      ca: cert,
+      ca,
     };
     assert.equal(
       (await P.inspect(trusted, "app", clients)).tables.length,
       2,
       "private CA and matching hostname connect",
     );
-    await assert.rejects(
-      P.inspect(
-        { ...trusted, url: trusted.url.replace("localhost", "127.0.0.1") },
-        "app",
-        clients,
-      ),
-      /inspection failed/,
-      "wrong hostname is rejected",
-    );
+    const cert = path.join(certs, "server.crt");
+    const originalCertificate = await fs.readFile(cert);
+    const reloadTls = () =>
+      docker([
+        "exec",
+        maria,
+        "mariadb",
+        "-uroot",
+        "-pfixture_only",
+        "--execute",
+        "FLUSH SSL;",
+      ]);
+    try {
+      // A loopback IP is not a reliable DNS mismatch across clients.
+      const csr = path.join(certs, "wrong-host.csr"),
+        ext = path.join(certs, "wrong-host.ext");
+      execFileSync(
+        "openssl",
+        [
+          "req",
+          "-new",
+          "-key",
+          key,
+          "-subj",
+          "/CN=wrong.fixture.invalid",
+          "-out",
+          csr,
+        ],
+        { stdio: "ignore" },
+      );
+      await fs.writeFile(
+        ext,
+        "subjectAltName=DNS:wrong.fixture.invalid\nextendedKeyUsage=serverAuth\n",
+      );
+      execFileSync(
+        "openssl",
+        [
+          "x509",
+          "-req",
+          "-in",
+          csr,
+          "-CA",
+          ca,
+          "-CAkey",
+          path.join(certs, "ca.key"),
+          "-CAcreateserial",
+          "-days",
+          "1",
+          "-sha256",
+          "-extfile",
+          ext,
+          "-out",
+          cert,
+        ],
+        { stdio: "ignore" },
+      );
+      reloadTls();
+      await assert.rejects(
+        P.inspect(trusted, "app", clients),
+        /inspection failed/,
+        "a CA-trusted certificate for the wrong DNS identity is rejected",
+      );
+    } finally {
+      await fs.writeFile(cert, originalCertificate);
+      reloadTls();
+    }
     console.log(
       "PASS: MariaDB SELECT+REFERENCES account, hidden-metadata detection, ordered composite relationships, TLS trust/hostname acceptance and rejection",
     );

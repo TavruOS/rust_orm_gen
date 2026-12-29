@@ -4,6 +4,7 @@ const { promisify } = require("node:util");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const tls = require("node:tls");
 const M = require("../media/model");
 const { vectorProviders, inspectVector } = require("./vector-providers");
 const run = promisify(execFile);
@@ -282,8 +283,8 @@ async function mariadb(profile, schema, client, exec, sampleTable) {
   for (const key of u.searchParams.keys())
     if (key !== "sslmode")
       throw Error("Unsupported MariaDB connection option.");
-  const tls = u.searchParams.get("sslmode") || "verify-full";
-  if (!["verify-full", "disable"].includes(tls))
+  const tlsMode = u.searchParams.get("sslmode") || "verify-full";
+  if (!["verify-full", "disable"].includes(tlsMode))
     throw Error("MariaDB sslmode must be verify-full or explicitly disable.");
   if (decodeURIComponent(u.pathname.slice(1)) !== schema)
     throw Error("MariaDB URL database must match this design's database name.");
@@ -303,6 +304,22 @@ async function mariadb(profile, schema, client, exec, sampleTable) {
     await fs.writeFile(config, "[client]\npassword=" + quote(password) + "\n", {
       mode: 0o600,
     });
+    let ca = profile.ca;
+    if (tlsMode !== "disable" && !ca) {
+      ca = path.join(temp, "trusted-ca.pem");
+      const roots = [
+        ...new Set([
+          ...tls.rootCertificates,
+          ...(tls.getCACertificates?.("system") || []),
+        ]),
+      ];
+      if (!roots.length)
+        throw Error(
+          "No trusted certificate authorities are available; choose a private CA.",
+        );
+      // An explicit CA bundle keeps newer clients in CA/hostname verification mode.
+      await fs.writeFile(ca, roots.join("\n") + "\n", { mode: 0o600 });
+    }
     const args = [
       "--defaults-file=" + config,
       "--batch",
@@ -317,12 +334,12 @@ async function mariadb(profile, schema, client, exec, sampleTable) {
       "--user=" + decodeURIComponent(u.username),
     ];
     args.push(
-      ...(tls === "disable"
+      ...(tlsMode === "disable"
         ? ["--skip-ssl"]
         : [
             "--ssl",
             "--ssl-verify-server-cert",
-            ...(profile.ca ? ["--ssl-ca=" + profile.ca] : []),
+            ...(ca ? ["--ssl-ca=" + ca] : []),
           ]),
     );
     args.push("--execute", mariaQuery(schema));

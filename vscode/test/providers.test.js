@@ -156,6 +156,36 @@ test("MariaDB keeps passwords off arguments, uses verified TLS and removes its p
     /sslmode/,
   );
 });
+test("MariaDB default verified TLS supplies explicit trust roots and removes the bundle afterward", async () => {
+  let ca, config;
+  await P.inspect(
+    { provider: "mariadb", url: "mariadb://reader:fixture@localhost/app" },
+    "app",
+    {},
+    {
+      exec: async (_, args) => {
+        config = args[0].slice("--defaults-file=".length);
+        ca = args
+          .find((arg) => arg.startsWith("--ssl-ca="))
+          ?.slice("--ssl-ca=".length);
+        assert.ok(
+          ca,
+          "verification must use explicit CA trust instead of password-based certificate acceptance",
+        );
+        assert.ok(args.includes("--ssl-verify-server-cert"));
+        assert.match(
+          await fs.readFile(ca, "utf8"),
+          /-----BEGIN CERTIFICATE-----/,
+        );
+        if (process.platform !== "win32")
+          assert.equal((await fs.stat(ca)).mode & 0o777, 0o600);
+        return { stdout: rows.map((row) => JSON.stringify(row)).join("\n") };
+      },
+    },
+  );
+  await assert.rejects(fs.stat(ca), { code: "ENOENT" });
+  await assert.rejects(fs.stat(config), { code: "ENOENT" });
+});
 test("external client errors redact stderr and clean credential files", async () => {
   let config;
   await assert.rejects(
