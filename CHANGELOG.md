@@ -4,6 +4,24 @@
 
 Unreleased; available as a local/CI preview.
 
+- Add optional provider CRUD generation with bound SQL values, composite keys, safe inserts and provider-native vector operations; compile and exercise generated clients against disposable database/API fixtures.
+- Add a bottom read-only data grid that automatically samples up to 10 rows or records from the selected live object, with bounded cells, safe rendering, transient results and stale-selection protection.
+
+- Add typed-models-only Rust generation for DuckDB, MariaDB, SQLite, ChromaDB, Pinecone, Qdrant, Weaviate and Zilliz/Milvus, with refreshed metadata previews, Serde models, protected regeneration, and downstream compilation checks.
+- Add illustrated offline guides covering every provider and typed-model generation workflow.
+
+- Add read-only Pinecone index and Qdrant, Weaviate, Zilliz/Milvus collection explorers with provider-specific authentication, bounded metadata reads and API-contract/server tests.
+- Add provider-aware saved designs and read-only DuckDB, MariaDB, SQLite and ChromaDB explorers, with explicit capability guards and real-engine integration checks.
+- Add exact Rust model/CRUD previews through the bundled generator, read-only source editors, and stale-preview protection.
+- Add relationship/key inspection and navigation, fit-to-view, insert-behavior labels, draft summaries and catalog freshness status.
+- Preserve draft edit forms after validation errors and provide explicit Cancel edit.
+- Add native `.orm.json` custom-editor documents with separate baseline/desired state, Save/undo/redo, durable layout/generation settings, and credential-free connection profiles.
+- Add database-bound, checksummed additive plans, confirmed transactional application, migration history, drift checks, and recovery after interrupted or committed-but-unrefreshed application.
+- Preserve compatible draft changes when reconnecting or refreshing; support draft column edits and table renames.
+- Protect edits and Save during pending designer operations, including cancellation and errors.
+- Reject deferrable foreign-key targets while preserving imported keys and older saved designs.
+- Verify original release assets during retries and reject incomplete or corrupt downloads without overwriting public files.
+
 - Add a VS Code visual schema designer with table diagrams, foreign-key relationships, local design files, additive migration SQL preview, and safe Rust generation from live PostgreSQL.
 - Add a read-only `inspect` command that emits versioned JSON catalog metadata in a bounded repeatable-read transaction.
 - Verify fresh registry installs, TLS acceptance/rejection, safe regeneration, and generated application compilation/CRUD before GitHub release creation.

@@ -7,7 +7,7 @@ permissions:
 jobs:
   designer:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: vscode
@@ -26,9 +26,32 @@ jobs:
       - run: xvfb-run -a npm run test:host
       - run: cargo build --locked --manifest-path ../Cargo.toml
       - run: npm run test:postgres
+      - name: Install read-only database clients
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mariadb-client sqlite3
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/duckdb-cli.tar.gz" https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-amd64.tar.gz
+          echo "b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca  $RUNNER_TEMP/duckdb-cli.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/orm-clients"
+          tar -xzf "$RUNNER_TEMP/duckdb-cli.tar.gz" -C "$RUNNER_TEMP/orm-clients"
+          echo "$RUNNER_TEMP/orm-clients" >> "$GITHUB_PATH"
+      - run: npm run test:providers
+      - run: npm run test:vectors
+      - name: Install DuckDB shared library for generated Rust clients
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/duckdb-libs.tar.gz" https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-shared-libs-linux-amd64.tar.gz
+          echo "e25502612fed533a243b61f23a2a574daad030e7e88906222a5f0ab30d06769e  $RUNNER_TEMP/duckdb-libs.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/orm-duckdb"
+          tar -xzf "$RUNNER_TEMP/duckdb-libs.tar.gz" -C "$RUNNER_TEMP/orm-duckdb"
+          echo "DUCKDB_LIB_DIR=$RUNNER_TEMP/orm-duckdb" >> "$GITHUB_ENV"
+          echo "DUCKDB_INCLUDE_DIR=$RUNNER_TEMP/orm-duckdb" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/orm-duckdb" >> "$GITHUB_ENV"
+      - run: npm run test:crud
+      - run: npm run docs:check
       - run: npm run package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-orm-designer-vsix
+          overwrite: true
           path: vscode/*.vsix
           if-no-files-found: error

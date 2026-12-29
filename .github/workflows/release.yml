@@ -129,3 +129,8 @@ jobs:
             if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
             gh release create "$RELEASE_TAG" --verify-tag --target "$(git rev-parse HEAD)" --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${args[@]}" dist/*
           fi
+          released_packages=$(mktemp -d "$RUNNER_TEMP/released-packages.XXXXXX")
+          patterns=()
+          for asset in dist/*; do patterns+=(--pattern "$(basename "$asset")"); done
+          gh release download "$RELEASE_TAG" "${patterns[@]}" --dir "$released_packages"
+          python3 scripts/verify-marketplace-packages.py "$RELEASE_TAG" --dist-dir "$released_packages"

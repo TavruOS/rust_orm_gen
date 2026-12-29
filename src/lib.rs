@@ -28,3 +28,7 @@ pub use visualization::{
 pub mod discovery;
 
 pub mod transactions;
+
+pub mod design_migrations;
+
+pub mod models;

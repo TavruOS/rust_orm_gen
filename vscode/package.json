@@ -1,7 +1,7 @@
 {
   "name": "rust-orm-designer",
   "displayName": "Rust ORM Designer",
-  "description": "Explore PostgreSQL schemas, design additions, preview migration SQL, and generate plain Rust models.",
+  "description": "Visual database exploration and Rust model/CRUD generation, with PostgreSQL schema design and migrations.",
   "version": "0.5.0",
   "publisher": "TavruOS",
   "engines": {
@@ -33,6 +33,10 @@
       {
         "command": "rustOrmDesigner.open",
         "title": "Rust ORM: Open Visual Designer"
+      },
+      {
+        "command": "rustOrmDesigner.help",
+        "title": "Rust ORM: Open User Guide"
       }
     ],
     "configuration": {
@@ -43,16 +47,51 @@
           "default": "",
           "scope": "machine",
           "description": "Optional CLI override. Leave empty to use the prebuilt CLI bundled with the platform-specific extension."
+        },
+        "rustOrmDesigner.duckdbPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional path to the official DuckDB CLI for read-only exploration. Leave empty to find it on PATH."
+        },
+        "rustOrmDesigner.mariadbPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional path to the official MariaDB CLI for read-only exploration. Leave empty to find it on PATH."
+        },
+        "rustOrmDesigner.sqlitePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional path to the official SQLite CLI for read-only exploration. Leave empty to find it on PATH."
         }
       }
-    }
+    },
+    "customEditors": [
+      {
+        "viewType": "rustOrmDesigner.design",
+        "displayName": "Rust ORM Designer",
+        "selector": [
+          {
+            "filenamePattern": "*.orm.json"
+          }
+        ],
+        "priority": "default"
+      }
+    ]
   },
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:host": "node test/run-host.js",
     "package": "vsce package --no-dependencies",
     "test:ui": "playwright test",
-    "test:postgres": "node test/migration-postgres.js"
+    "test:postgres": "node test/migration-postgres.js",
+    "test:providers": "node test/providers-integration.js",
+    "test:vectors": "node test/vector-integration.js",
+    "test:crud": "node test/crud-integration.js",
+    "docs:screenshots": "node test/capture-workflows.js",
+    "docs:check": "node test/check-docs.js"
   },
   "devDependencies": {
     "@vscode/test-electron": "4.0.0",

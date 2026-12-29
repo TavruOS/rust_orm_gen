@@ -1,0 +1,217 @@
+use orm_crud_check::*;
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let (provider, url, token) = (
+        &*args[0],
+        &*args[1],
+        args.get(2).map(String::as_str).unwrap_or(""),
+    );
+    match provider {
+        "mariadb" => {
+            use mariadb::items_crud::*;
+            use sqlx::Connection;
+            let mut c = sqlx::MySqlConnection::connect(url).await?;
+            sqlx::query("CREATE TABLE items(tenant INT,id BIGINT UNSIGNED,name VARCHAR(100) DEFAULT 'default name',note TEXT,PRIMARY KEY(tenant,id))").execute(&mut c).await?;
+            let key = ItemsKey {
+                tenant: 7,
+                id: u64::MAX,
+            };
+            assert_eq!(
+                create(
+                    &mut c,
+                    &NewItems {
+                        tenant: 7,
+                        id: u64::MAX,
+                        note: Some("'quoted <script>".into())
+                    }
+                )
+                .await?,
+                1
+            );
+            assert_eq!(get(&mut c, &key).await?.unwrap().name, "default name");
+            update(
+                &mut c,
+                &key,
+                &UpdateItems {
+                    name: "changed".into(),
+                    note: None,
+                },
+            )
+            .await?;
+            assert_eq!(list(&mut c, 10, 0).await?[0].name, "changed");
+            assert_eq!(
+                delete(
+                    &mut c,
+                    &ItemsKey {
+                        tenant: 8,
+                        id: u64::MAX
+                    }
+                )
+                .await?,
+                0
+            );
+            assert_eq!(delete(&mut c, &key).await?, 1);
+            assert!(get(&mut c, &key).await?.is_none());
+            sqlx::query("CREATE TABLE CrudResult(value_0 TINYINT,value_1 SMALLINT,value_2 INT,value_3 BIGINT,value_4 TINYINT UNSIGNED,value_5 SMALLINT UNSIGNED,value_6 INT UNSIGNED,value_7 BIGINT UNSIGNED,value_8 BOOLEAN,value_9 FLOAT,value_10 DOUBLE,value_11 BLOB,value_12 BIT(8),value_13 JSON,value_14 DATE,value_15 TIME(6),value_16 DATETIME,value_17 TIMESTAMP NULL,value_18 YEAR,value_19 DECIMAL(20,2))").execute(&mut c).await?;
+            let input: mariadb::crud_result_crud::NewCrudResult = serde_json::from_value(
+                serde_json::json!({"value_8":true,"value_11":[0,128,255],"value_12":[128],"value_13":{"test":true},"value_14":"2026-12-29","value_15":"-100:00:00.123456","value_16":"2026-12-29T12:30:00","value_17":"2026-12-29T12:30:00","value_18":2026,"value_19":"123456789012345678.99"}),
+            )?;
+            mariadb::crud_result_crud::create(&mut c, &input).await?;
+            let rows = mariadb::crud_result_crud::list(&mut c, 10, 0).await?;
+            let row = &rows[0];
+            assert_eq!(row.value_8, input.value_8);
+            assert_eq!(row.value_11, input.value_11);
+            assert_eq!(row.value_12, input.value_12);
+            assert_eq!(row.value_13, input.value_13);
+            assert_eq!(row.value_14, input.value_14);
+            assert_eq!(row.value_15, input.value_15);
+            assert_eq!(row.value_16, input.value_16);
+            assert_eq!(row.value_17, input.value_17);
+            assert_eq!(row.value_18, input.value_18);
+            assert_eq!(row.value_19, input.value_19);
+        }
+        "qdrant" => {
+            use qdrant::items_crud::*;
+            let c = client(url, token)?;
+            let mut item: qdrant::items::Items = serde_json::from_value(
+                serde_json::json!({"id":17,"vector":{"dense":[1.0,0.5,0.0],"keywords":{"indices":[2],"values":[0.5]}},"payload":{"title":"first"}}),
+            )?;
+            upsert(&c, &item).await?;
+            assert!(get(&c, &item.id).await?.is_some());
+            item.payload = Some(std::collections::BTreeMap::from([(
+                "title".into(),
+                serde_json::json!("changed"),
+            )]));
+            upsert(&c, &item).await?;
+            assert_eq!(
+                get(&c, &item.id).await?.unwrap().payload.unwrap()["title"],
+                "changed"
+            );
+            assert!(!list(&c, 10, None).await?.is_empty());
+            delete(&c, &item.id).await?;
+            assert!(get(&c, &item.id).await?.is_none());
+        }
+        "weaviate" => {
+            use weaviate::items_crud::*;
+            let c = client(url, token)?;
+            let id = uuid::Uuid::parse_str("550e8400-e29b-41d4-a716-446655440099")?;
+            let mut item: weaviate::items::Items =
+                serde_json::from_value(serde_json::json!({"title":"first","tags":["rust"]}))?;
+            create(&c, &id, &item).await?;
+            assert!(get(&c, &id).await?.is_some());
+            item.title = Some("changed".into());
+            update(&c, &id, &item).await?;
+            assert_eq!(
+                get(&c, &id).await?.unwrap().title.as_deref(),
+                Some("changed")
+            );
+            assert!(!list(&c, 10, 0).await?.is_empty());
+            delete(&c, &id).await?;
+            assert!(get(&c, &id).await?.is_none());
+        }
+        "chromadb" => {
+            use chromadb::items_crud::*;
+            let c = client(url, token)?;
+            let collection = &args[3];
+            let mut item: chromadb::items::Items = serde_json::from_value(
+                serde_json::json!({"id":"crud-test","embedding":[1.0,0.5,0.0],"document":"first","metadata":{"tag":"rust"}}),
+            )?;
+            create(&c, "default_tenant", "default_database", collection, &item).await?;
+            assert!(
+                get(
+                    &c,
+                    "default_tenant",
+                    "default_database",
+                    collection,
+                    &item.id
+                )
+                .await?
+                .is_some()
+            );
+            item.document = Some("changed".into());
+            update(&c, "default_tenant", "default_database", collection, &item).await?;
+            assert_eq!(
+                get(
+                    &c,
+                    "default_tenant",
+                    "default_database",
+                    collection,
+                    &item.id
+                )
+                .await?
+                .unwrap()
+                .document
+                .as_deref(),
+                Some("changed")
+            );
+            assert!(
+                !list(&c, "default_tenant", "default_database", collection, 10, 0)
+                    .await?
+                    .is_empty()
+            );
+            delete(
+                &c,
+                "default_tenant",
+                "default_database",
+                collection,
+                &item.id,
+            )
+            .await?;
+            assert!(
+                get(
+                    &c,
+                    "default_tenant",
+                    "default_database",
+                    collection,
+                    &item.id
+                )
+                .await?
+                .is_none()
+            );
+        }
+        "pinecone" => {
+            use pinecone::items_crud::*;
+            let c = client(url, token)?;
+            let mut item: pinecone::items::Items = serde_json::from_value(
+                serde_json::json!({"_id":"crud-test","title":"first","embedding":[1.0,0.5,0.0],"keywords":{"indices":[2],"values":[0.5]}}),
+            )?;
+            upsert(&c, "fixture", &item).await?;
+            assert!(get(&c, "fixture", "crud-test").await?.is_some());
+            item.title = Some("changed".into());
+            upsert(&c, "fixture", &item).await?;
+            assert_eq!(
+                get(&c, "fixture", "crud-test")
+                    .await?
+                    .unwrap()
+                    .title
+                    .as_deref(),
+                Some("changed")
+            );
+            list(&c, "fixture", 10, None).await?;
+            delete(&c, "fixture", "crud-test").await?;
+            assert!(get(&c, "fixture", "crud-test").await?.is_none());
+        }
+        "milvus" => {
+            use milvus::items_crud::*;
+            let c = client(url, token)?;
+            let mut item: milvus::items::Items = serde_json::from_value(
+                serde_json::json!({"id":17,"embedding":[1.0,0.5,0.0],"title":"first"}),
+            )?;
+            create(&c, &item).await?;
+            assert!(get(&c, &17).await?.is_some());
+            item.title = Some("changed".into());
+            upsert(&c, &item).await?;
+            assert_eq!(
+                get(&c, &17).await?.unwrap().title.as_deref(),
+                Some("changed")
+            );
+            assert!(!list(&c, 10, 0).await?.is_empty());
+            delete(&c, &17).await?;
+            assert!(get(&c, &17).await?.is_none());
+        }
+        _ => return Err("unsupported check".into()),
+    }
+    println!("PASS: {provider} generated create/upsert, get, update/upsert, list and keyed delete");
+    Ok(())
+}

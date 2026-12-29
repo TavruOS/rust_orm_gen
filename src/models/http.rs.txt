@@ -1,0 +1,44 @@
+use serde_json::Value;
+pub type CrudResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub struct HttpClient { client: reqwest::Client, base: reqwest::Url, headers: reqwest::header::HeaderMap }
+impl HttpClient {
+    pub fn new(origin: &str, headers: &[(&str, String)]) -> CrudResult<Self> {
+        let base=reqwest::Url::parse(origin)?;
+        if !base.username().is_empty() || base.password().is_some() || base.query().is_some() || base.fragment().is_some() || base.path()!="/" || !(base.scheme()=="https" || (base.scheme()=="http" && matches!(base.host_str(),Some("localhost"|"127.0.0.1"|"[::1]")))) {return Err("use an HTTPS server origin, or loopback HTTP, without credentials/path/query".into());}
+        let mut h=reqwest::header::HeaderMap::new();
+        for (key,value) in headers { let mut value=reqwest::header::HeaderValue::from_str(value)?; value.set_sensitive(true); h.insert(reqwest::header::HeaderName::from_bytes(key.as_bytes())?,value); }
+        Ok(Self{client:reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(30)).build()?,base,headers:h})
+    }
+    pub async fn call(&self, method: &str, path: &[&str], query: &[(&str,String)], body: Option<Value>, missing: bool) -> CrudResult<Value> {
+        let mut url=self.base.clone();
+        { let mut segments=url.path_segments_mut().map_err(|_|"invalid origin")?; segments.clear(); for part in path { if part.is_empty() || *part=="." || *part==".." || part.len()>1024 || part.contains('\0') {return Err("invalid API path segment".into());} segments.push(part); } }
+        let mut request=self.client.request(reqwest::Method::from_bytes(method.as_bytes())?,url).headers(self.headers.clone()).query(query);
+        if let Some(body)=body {let bytes=serde_json::to_vec(&body)?;if bytes.len()>4*1024*1024{return Err("request exceeds 4 MiB".into());} request=request.header("Content-Type","application/json").body(bytes);}
+        let mut response=request.send().await?;
+        if missing && response.status()==reqwest::StatusCode::NOT_FOUND {return Ok(Value::Null);}
+        if !response.status().is_success(){return Err(format!("database HTTP {}",response.status().as_u16()).into());}
+        let mut bytes=Vec::new();
+        while let Some(chunk)=response.chunk().await? {if bytes.len()+chunk.len()>4*1024*1024{return Err("response exceeds 4 MiB".into());}bytes.extend_from_slice(&chunk);}
+        let result:Value=if bytes.is_empty(){Value::Null}else{serde_json::from_slice(&bytes)?};
+        if result.get("code").is_some_and(|code|code.as_i64()!=Some(0)) || result.get("status").is_some_and(|s|s.is_string() && s!="ok") {return Err("database rejected the operation".into());}
+        Ok(result)
+    }
+}
+pub fn limit(value: usize) -> CrudResult<usize> {if (1..=1000).contains(&value){Ok(value)}else{Err("limit must be 1..=1000".into())}}
+pub fn dense(value: &Value, dimension: Option<usize>, multi: bool) -> CrudResult<()> {
+    let values=value.as_array().ok_or("vector must be a numeric array")?;
+    if multi {for value in values {dense(value,dimension,false)?;}return Ok(());}
+    if dimension.is_some_and(|n|values.len()!=n) || values.iter().any(|v|v.as_f64().is_none_or(|n|!n.is_finite())) {return Err("invalid vector dimensions or nonfinite values".into());}
+    Ok(())
+}
+pub fn sparse(value: &Value) -> CrudResult<()> {
+    let indices=value.get("indices").and_then(Value::as_array).ok_or("missing sparse indices")?;
+    let values=value.get("values").and_then(Value::as_array).ok_or("missing sparse values")?;
+    if indices.len()!=values.len() || indices.iter().any(|v|v.as_u64().is_none_or(|n|n>u32::MAX as u64)) || values.iter().any(|v|v.as_f64().is_none_or(|n|!n.is_finite())) {return Err("invalid sparse vector".into());}
+    let keys=indices.iter().map(|n|n.as_u64().unwrap()).collect::<std::collections::BTreeSet<_>>();
+    if keys.len()!=indices.len(){return Err("duplicate sparse indices".into());} Ok(())
+}
+pub fn chroma_rows(value: Value) -> CrudResult<Vec<Value>> {
+    let ids=value.get("ids").and_then(Value::as_array).ok_or("missing record IDs")?;
+    Ok(ids.iter().enumerate().map(|(i,id)|{let mut row=serde_json::json!({"id":id});for (wire,field) in [("embeddings","embedding"),("documents","document"),("metadatas","metadata")] {if let Some(value)=value.get(wire).and_then(Value::as_array).and_then(|values|values.get(i)).filter(|v|!v.is_null()){row[field]=value.clone();}} row}).collect())
+}

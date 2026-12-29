@@ -2,13 +2,15 @@
 
 Date: 2026-12-28. Reviewed source: `1c473a35eef62c1ec1ab21a34bf42ac54582ba80`.
 
-Two independent specialist reviews covered release engineering and the VS Code extension. **Recommendation: keep publication on hold until the pending-operation data-loss bug is fixed.** Also fix foreign-key eligibility before publishing the designer. Version 0.5.0 is an unpublished local/CI preview; 0.4.1 remains the public stable crate.
+Two independent specialist reviews covered release engineering and the VS Code extension. **Follow-up: all three findings below have been fixed with regression coverage. Publication remains on hold for local retesting.** Version 0.5.0 is an unpublished local/CI preview; 0.4.1 remains the public stable crate.
 
-## Open findings
+## Findings and follow-up resolutions
 
 ### P1 — Loading a database or design can discard intervening edits
 
-References: [replacement guard](vscode/media/designer.js#L67), [Load/Open handlers](vscode/media/designer.js#L461), [document replacement](vscode/media/designer.js#L486), [host busy guard](vscode/src/extension.js#L94).
+**Fixed:** host operations lock editing and Save immediately, overlapping host requests receive explicit errors, and cancellation/failure unlocks controls. Browser/host regressions cover pending Load, rejected Save, cancellation, failed Open, preserved drafts, and successful Save afterward.
+
+References: [replacement guard](https://github.com/TavruOS/rust_orm_gen/blob/1c473a35eef62c1ec1ab21a34bf42ac54582ba80/vscode/media/designer.js#L67), [Load/Open handlers](https://github.com/TavruOS/rust_orm_gen/blob/1c473a35eef62c1ec1ab21a34bf42ac54582ba80/vscode/media/designer.js#L461), [document replacement](https://github.com/TavruOS/rust_orm_gen/blob/1c473a35eef62c1ec1ab21a34bf42ac54582ba80/vscode/media/designer.js#L486), [host busy guard](https://github.com/TavruOS/rust_orm_gen/blob/1c473a35eef62c1ec1ab21a34bf42ac54582ba80/vscode/src/extension.js#L94).
 
 The replacement confirmation runs before the asynchronous host operation, while editing and Save remain enabled. A later document reply replaces both the current design and its persisted webview state. The host silently discards any Save message received while busy.
 
@@ -18,7 +20,9 @@ Fix: coordinate pending operations across host and webview; prevent conflicting 
 
 ### P2 — Deferrable unique keys produce invalid foreign-key previews
 
-References: [catalog key discovery](src/discovery.rs#L46), [reference picker](vscode/media/designer.js#L361), [reference validation](vscode/media/model.js#L140).
+**Fixed:** catalog keys retain `referenceable` eligibility from `i.indimmediate`; both picker and SQL validation enforce it. PostgreSQL, model, and UI regressions cover immediate/deferrable UNIQUE and PK targets. Legacy designs retain their references but cannot export unverified foreign keys.
+
+References: [catalog key discovery](https://github.com/TavruOS/rust_orm_gen/blob/1c473a35eef62c1ec1ab21a34bf42ac54582ba80/src/discovery.rs#L46), [reference picker](https://github.com/TavruOS/rust_orm_gen/blob/1c473a35eef62c1ec1ab21a34bf42ac54582ba80/vscode/media/designer.js#L361), [reference validation](https://github.com/TavruOS/rust_orm_gen/blob/1c473a35eef62c1ec1ab21a34bf42ac54582ba80/vscode/media/model.js#L140).
 
 Discovery includes valid unique indexes backing deferrable UNIQUE/PK constraints, but does not record whether PostgreSQL permits them as foreign-key targets. The picker and validation therefore accept invalid targets.
 
@@ -35,7 +39,9 @@ The index has `indisunique=true`, `indisvalid=true`, and `indimmediate=false`. P
 
 ### P2 — Existing public releases bypass native asset completeness checks
 
-Reference: [existing-release branch](.github/workflows/release.yml#L121).
+**Fixed:** release completion verifies the original downloadable asset set against its original checksum manifests, including standalone/bundled CLI equality. Missing, corrupt, mismatched, and independently rebuilt archive cases have regression coverage. Release notes and public assets remain unchanged; only temporary CI artifacts are replaceable on reruns.
+
+Reference: [existing-release branch](https://github.com/TavruOS/rust_orm_gen/blob/1c473a35eef62c1ec1ab21a34bf42ac54582ba80/.github/workflows/release.yml#L121).
 
 An existing public release with missing or deleted CLI ZIP, VSIX, or checksum files is accepted as complete. The workflow succeeds without restoring or rejecting missing downloads; Marketplace publication later fails when it tries to download them.
 
@@ -47,7 +53,7 @@ Fix: preserve release notes, but compare the expected asset set and checksums be
 - Marked the 0.5.0 changelog as unreleased.
 - Updated release instructions to synchronize Cargo metadata, the extension manifest, and the npm lockfile. Previously, following the Cargo-only instructions caused the next native package build to reject mismatched versions.
 
-These documentation corrections do not fix the open runtime/workflow findings above or change the installed local extension.
+The follow-up implementation addresses the runtime/workflow findings separately from these documentation corrections. The updated extension is intended for another local trial before publication.
 
 ## Evidence and limits
 
@@ -61,3 +67,7 @@ Previously completed hosted evidence, separately verified through GitHub:
 - [Native packages for Linux x64, Windows x64, macOS Intel, and macOS Apple Silicon](https://github.com/TavruOS/rust_orm_gen/actions/runs/52348571611).
 
 Those passing runs do not cover the newly reproduced failures. The reviews did not independently repeat Windows/macOS runtime tests, validate signing/notarization, or verify Marketplace publisher registration and live Trusted Publishing policies. Local actionlint could not be repeated because the temporary executable was no longer present. No crate/Marketplace publication, tag creation, extension reinstall, or live VS Code interaction was performed during this review.
+
+## Follow-up validation
+
+Local validation passed: Rust formatting and strict Clippy, Rust unit and disposable PostgreSQL/TLS/generated-client integration suites, JavaScript unit checks, six browser UI tests, eleven Python release tests, and actionlint 1.7.12. This does not claim that a live GitHub release retry or Marketplace publication was executed. The corrected Linux package is rebuilt for local installation; Windows/macOS runtime retesting remains part of the native release gates.
