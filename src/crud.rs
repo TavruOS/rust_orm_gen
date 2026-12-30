@@ -61,12 +61,12 @@ pub(crate) fn generate_crud_with_key(
         format!("INSERT INTO {table} ({fields}) VALUES ({placeholders}) RETURNING *")
     };
     let mut output = format!(
-        "{}use tokio_postgres::Client;\nuse super::{}::{};\n\n",
+        "{}use super::{}::{};\n\n",
         generate_header(author, github_link, date),
         crate::generator::module_name(table_name),
         struct_name
     );
-    output.push_str(&format!(r#"pub async fn create_{function}(client: &Client, entity: &{struct_name}) -> Result<{struct_name}, tokio_postgres::Error> {{
+    output.push_str(&format!(r#"pub async fn create_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, entity: &{struct_name}) -> Result<{struct_name}, tokio_postgres::Error> {{
     let row = client.query_one({insert:?}, &[{values}]).await?;
     Ok({struct_name} {{ {mapping} }})
 }}
@@ -87,21 +87,21 @@ pub(crate) fn generate_crud_with_key(
         );
         let get = format!("SELECT * FROM {table} WHERE \"id\" = $1");
         let delete = format!("DELETE FROM {table} WHERE \"id\" = $1");
-        output.push_str(&format!(r#"pub async fn get_{function}(client: &Client, id: {id_type}) -> Result<{struct_name}, tokio_postgres::Error> {{
+        output.push_str(&format!(r#"pub async fn get_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, id: {id_type}) -> Result<{struct_name}, tokio_postgres::Error> {{
     let row = client.query_one({get:?}, &[&id]).await?;
     Ok({struct_name} {{ {mapping} }})
 }}
-pub async fn update_{function}(client: &Client, entity: &{struct_name}) -> Result<{struct_name}, tokio_postgres::Error> {{
+pub async fn update_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, entity: &{struct_name}) -> Result<{struct_name}, tokio_postgres::Error> {{
     let row = client.query_one({update:?}, &[{values}, &entity.id]).await?;
     Ok({struct_name} {{ {mapping} }})
 }}
-pub async fn delete_{function}(client: &Client, id: {id_type}) -> Result<bool, tokio_postgres::Error> {{
+pub async fn delete_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, id: {id_type}) -> Result<bool, tokio_postgres::Error> {{
     Ok(client.execute({delete:?}, &[&id]).await? > 0)
 }}
 "#, function = crate::generator::module_name(table_name)));
     }
     let select = format!("SELECT * FROM {table} LIMIT $1 OFFSET $2");
-    output.push_str(&format!(r#"pub async fn list_{function}(client: &Client, limit: Option<i64>, offset: Option<i64>) -> Result<Vec<{struct_name}>, tokio_postgres::Error> {{
+    output.push_str(&format!(r#"pub async fn list_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, limit: Option<i64>, offset: Option<i64>) -> Result<Vec<{struct_name}>, tokio_postgres::Error> {{
     let rows = client.query({select:?}, &[&limit, &offset]).await?;
     rows.into_iter().map(|row| Ok({struct_name} {{ {mapping} }})).collect()
 }}
@@ -166,11 +166,13 @@ pub(crate) fn generate_table_crud(
         "entity"
     };
     let mut code = format!(
-        r#"use tokio_postgres::Client;
-use super::{module}::{{{row}, New{row}}};
-pub async fn create_{function}(client: &Client, {entity}: &New{row}) -> Result<{row}, tokio_postgres::Error> {{
-    let row = client.query_one({create:?}, &[{params}]).await?;
+        r#"use super::{module}::{{{row}, New{row}}};
+pub fn from_row(row: &tokio_postgres::Row) -> Result<{row}, tokio_postgres::Error> {{
     Ok({row} {{ {mapping} }})
+}}
+pub async fn create_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, {entity}: &New{row}) -> Result<{row}, tokio_postgres::Error> {{
+    let row = client.query_one({create:?}, &[{params}]).await?;
+    from_row(&row)
 }}
 "#
     );
@@ -204,11 +206,14 @@ pub async fn create_{function}(client: &Client, {entity}: &New{row}) -> Result<{
             .join(" AND ");
         let get = format!("SELECT * FROM {sql_table} WHERE {condition}");
         let delete = format!("DELETE FROM {sql_table} WHERE {condition}");
-        code.push_str(&format!(r#"pub async fn get_{function}(client: &Client, {args}) -> Result<{row}, tokio_postgres::Error> {{
+        code.push_str(&format!(r#"pub async fn get_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, {args}) -> Result<{row}, tokio_postgres::Error> {{
     let row = client.query_one({get:?}, &[{params}]).await?;
-    Ok({row} {{ {mapping} }})
+    from_row(&row)
 }}
-pub async fn delete_{function}(client: &Client, {args}) -> Result<bool, tokio_postgres::Error> {{
+pub async fn find_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, {args}) -> Result<Option<{row}>, tokio_postgres::Error> {{
+    client.query_opt({get:?}, &[{params}]).await?.as_ref().map(from_row).transpose()
+}}
+pub async fn delete_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, {args}) -> Result<bool, tokio_postgres::Error> {{
     Ok(client.execute({delete:?}, &[{params}]).await? > 0)
 }}
 "#));
@@ -244,9 +249,13 @@ pub async fn delete_{function}(client: &Client, {args}) -> Result<bool, tokio_po
                 .join(", ");
             let update =
                 format!("UPDATE {sql_table} SET {assignments} WHERE {condition} RETURNING *");
-            code.push_str(&format!(r#"pub async fn update_{function}(client: &Client, entity: &{row}) -> Result<{row}, tokio_postgres::Error> {{
+            code.push_str(&format!(r#"pub async fn update_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, entity: &{row}) -> Result<{row}, tokio_postgres::Error> {{
     let row = client.query_one({update:?}, &[{params}]).await?;
-    Ok({row} {{ {mapping} }})
+    from_row(&row)
+}}
+"#));
+            code.push_str(&format!(r#"pub async fn update_optional_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, entity: &{row}) -> Result<Option<{row}>, tokio_postgres::Error> {{
+    client.query_opt({update:?}, &[{params}]).await?.as_ref().map(from_row).transpose()
 }}
 "#));
         }
@@ -265,9 +274,9 @@ pub async fn delete_{function}(client: &Client, {args}) -> Result<bool, tokio_po
         )
     };
     let list = format!("SELECT * FROM {sql_table}{order} LIMIT $1 OFFSET $2");
-    code.push_str(&format!(r#"pub async fn list_{function}(client: &Client, limit: Option<i64>, offset: Option<i64>) -> Result<Vec<{row}>, tokio_postgres::Error> {{
+    code.push_str(&format!(r#"pub async fn list_{function}<__OrmConnection: tokio_postgres::GenericClient + Sync>(client: &__OrmConnection, limit: Option<i64>, offset: Option<i64>) -> Result<Vec<{row}>, tokio_postgres::Error> {{
     let rows = client.query({list:?}, &[&limit, &offset]).await?;
-    rows.into_iter().map(|row| Ok({row} {{ {mapping} }})).collect()
+    rows.iter().map(from_row).collect()
 }}
 "#));
     Ok(code)

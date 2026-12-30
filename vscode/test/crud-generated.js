@@ -180,6 +180,17 @@ async function prepare() {
                     column("value_" + index, type, true),
                   ),
                 },
+                ...["AppContext", "Repository", "query"].map((name) => ({
+                  name,
+                  columns: [
+                    column(
+                      "id",
+                      provider === "sqlite" ? "INTEGER" : "BIGINT",
+                      false,
+                    ),
+                  ],
+                  primaryKey: ["id"],
+                })),
               ]
             : [{ ...table, name: "Value", columns: [] }]),
         ],
@@ -202,6 +213,10 @@ async function prepare() {
       (await fs.readFile(
         path.join(__dirname, "crud-sql-check.rs.txt"),
         "utf8",
+      )) +
+      (await fs.readFile(
+        path.join(__dirname, "application-check.rs.txt"),
+        "utf8",
       )),
   );
   await fs.copyFile(
@@ -210,7 +225,7 @@ async function prepare() {
   );
   await fs.writeFile(
     path.join(dir, "Cargo.toml"),
-    `[package]\nname="orm_crud_check"\nversion="0.0.0"\nedition="2024"\n[dependencies]\nserde={version="1",features=["derive"]}\nserde_json="1"\nchrono={version="0.4",features=["serde"]}\nuuid={version="1",features=["serde"]}\nrust_decimal={version="1",features=["serde"]}\nsqlx={version="=0.8.6",default-features=false,features=["runtime-tokio","tls-native-tls","mysql","sqlite","chrono","rust_decimal","json"]}\nduckdb={version="=1.20001.0",features=["chrono","uuid","serde_json","rust_decimal"]}\nreqwest={version="=0.12.28",features=["json"]}\ntokio={version="1",features=["full"]}\n`,
+    `[package]\nname="orm_crud_check"\nversion="0.0.0"\nedition="2024"\n[dependencies]\nfutures-util="0.3"\nserde={version="1",features=["derive"]}\nserde_json="1"\nchrono={version="0.4",features=["serde"]}\nuuid={version="1",features=["serde"]}\nrust_decimal={version="1",features=["serde"]}\nsqlx={version="=0.8.6",default-features=false,features=["runtime-tokio","tls-native-tls","mysql","sqlite","chrono","rust_decimal","json"]}\nduckdb={version="=1.20001.0",features=["chrono","uuid","serde_json","rust_decimal"]}\nreqwest={version="=0.12.28",features=["json"]}\ntokio={version="1",features=["full"]}\n`,
   );
   return dir;
 }

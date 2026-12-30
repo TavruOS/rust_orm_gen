@@ -49,3 +49,27 @@ test("Rust setup describes provider dependencies, exact module paths and compile
     /Unsupported/,
   );
 });
+
+test("relational CRUD setup includes application context and streaming requirements without changing models-only or vector contracts", () => {
+  for (const provider of ["postgres", "sqlite", "mariadb", "duckdb"]) {
+    const text = guide({ provider, crud: true, output: "/project/src/db" });
+    assert.match(text, /AppContext/);
+    assert.match(text, /explicit transaction for atomic batches/);
+    assert.match(text, /server-side work may continue/);
+    assert.equal(text.includes("futures-util"), provider !== "duckdb");
+  }
+  assert.ok(
+    !guide({
+      provider: "sqlite",
+      crud: false,
+      output: "/project/src/db",
+    }).includes("AppContext"),
+  );
+  assert.ok(
+    !guide({
+      provider: "qdrant",
+      crud: true,
+      output: "/project/src/db",
+    }).includes("futures-util"),
+  );
+});

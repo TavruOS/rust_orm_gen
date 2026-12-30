@@ -16,14 +16,16 @@ function guide({ provider: id, crud, output }, manifest) {
   if (crud || id === "postgres") {
     if (id !== "duckdb")
       dependencies.push(
-        'tokio = { version = "1", features = ["macros", "rt-multi-thread"] }',
+        'tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }',
       );
+    if (["postgres", "sqlite", "mariadb"].includes(id))
+      dependencies.push('futures-util = "0.3"');
     if (id === "postgres") {
       dependencies.push(
         'tokio-postgres = { version = "0.7.18", features = ["with-chrono-0_4", "with-uuid-1", "with-serde_json-1"] }',
       );
       connection =
-        "Pass a configured tokio_postgres::Client to the generated functions. Your application owns the connection task, TLS verification, pooling and transactions.";
+        "Pass a configured tokio_postgres::Client or Transaction to the generated functions. Your application owns the connection task, TLS verification, pooling and transactions.";
     } else if (id === "duckdb") {
       dependencies.push(
         'duckdb = { version = "=1.20001.0", features = ["chrono", "uuid", "serde_json", "rust_decimal"] }',
@@ -43,6 +45,12 @@ function guide({ provider: id, crud, output }, manifest) {
         "Use the generated collection CRUD client helper with a verified HTTPS instance/data-plane origin and an application-owned token. Pinecone takes a namespace; Chroma also takes tenant/database/collection identity. Check the emitted function signatures. Writes may replace existing records.";
     }
   }
+  const relational =
+    ["postgres", "sqlite", "mariadb", "duckdb"].includes(id) &&
+    (crud || id === "postgres");
+  const application = relational
+    ? "The generated mod.rs exports AppContext, FromRow, DbResult, DbError, QueryOptions and Cancellation. Use context.table_NAME() for typed CRUD, query/query_one/query_optional for custom projections, query_each for row-by-row callbacks, and execute_many for up to 1,000 bound commands. AppContext borrows your configured connection or transaction and never commits implicitly. Defaults are 1,000 result rows and a 30-second deadline; options are configurable. SQLx contexts take sqlx::query(...).bind(...) builders. PostgreSQL and DuckDB take SQL plus bound parameters. Review each generated signature. Cancellation/timeouts may leave writes completed or partial: reconcile before retrying and use an explicit transaction for atomic batches. Cancelled async requests stop waiting; server-side work may continue. DuckDB uses its native interrupt handle and a scoped watchdog. Callbacks must return promptly. This is explicit data access with no change tracking or SaveChanges."
+    : "";
   let module =
     "Choose your application's Cargo.toml with Check Cargo project to calculate the exact module path.";
   if (manifest) {
@@ -55,6 +63,6 @@ function guide({ provider: id, crud, output }, manifest) {
       JSON.stringify(relative.split(path.sep).join("/")) +
       "]\nmod db;\n```";
   }
-  return `# Rust setup: ${label}\n\nGenerated directory:\n\n    ${JSON.stringify(output)}\n\n## 1. Configure dependencies\n\nMerge the following entries under the existing [dependencies] section in your Cargo.toml. Retain features used by your selected models; do not add a second dependencies section. No rust_orm_gen runtime dependency is required.\n\n\`\`\`toml\n${dependencies.join("\n")}\n\`\`\`\n\n## 2. Include the generated module\n\n${module}\n\nA successful cargo check validates only modules included in your targets. Keep handwritten code outside the managed output directory.\n\n## 3. Configure application connections\n\n${connection}\n\nThe designer does not copy its connection profile or secrets into your application. Use environment or secret configuration and verified TLS. Review generated write semantics before running code against valuable data.\n\n## 4. Compile\n\nChoose Check Cargo project in the designer, select this crate's Cargo.toml and confirm the command. Compiler output opens in a native VS Code task terminal. Cargo can download dependencies and execute build scripts; only check a trusted project. Checking does not run your application or generated CRUD, but build scripts execute project/dependency code.\n\n## 5. Repeat safely\n\nPreview changes, then Generate safely. Use Check output without writing to detect stale output. Force regeneration replaces modified managed files only after confirmation.\n`;
+  return `# Rust setup: ${label}\n\nGenerated directory:\n\n    ${JSON.stringify(output)}\n\n## 1. Configure dependencies\n\nMerge the following entries under the existing [dependencies] section in your Cargo.toml. Retain features used by your selected models; do not add a second dependencies section. No rust_orm_gen runtime dependency is required.\n\n\`\`\`toml\n${dependencies.join("\n")}\n\`\`\`\n\n## 2. Include the generated module\n\n${module}\n\nA successful cargo check validates only modules included in your targets. Keep handwritten code outside the managed output directory.\n\n## 3. Configure application connections\n\n${connection}\n\n${application}\n\nThe designer does not copy its connection profile or secrets into your application. Use environment or secret configuration and verified TLS. Review generated write semantics before running code against valuable data.\n\n## 4. Compile\n\nChoose Check Cargo project in the designer, select this crate's Cargo.toml and confirm the command. Compiler output opens in a native VS Code task terminal. Cargo can download dependencies and execute build scripts; only check a trusted project. Checking does not run your application or generated CRUD, but build scripts execute project/dependency code.\n\n## 5. Repeat safely\n\nPreview changes, then Generate safely. Use Check output without writing to detect stale output. Force regeneration replaces modified managed files only after confirmation.\n`;
 }
 module.exports = { guide };

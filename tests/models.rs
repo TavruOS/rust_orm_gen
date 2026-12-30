@@ -252,3 +252,26 @@ fn crud_uses_declared_keys_and_refuses_unsafe_codecs_or_module_collisions() {
     collision.crud = false;
     assert!(compile(&collision).is_ok());
 }
+
+#[test]
+fn application_support_is_emitted_only_for_relational_crud() {
+    for provider in ["duckdb", "mariadb", "sqlite"] {
+        let mut r = request(provider, json!([col("id", "INTEGER", false)]), Value::Null);
+        assert!(!compile(&r).unwrap().contains_key("__orm_db.rs"));
+        r.crud = true;
+        let files = compile(&r).unwrap();
+        assert!(files["mod.rs"].contains("pub fn table_items("));
+        assert!(files["__orm_db.rs"].contains("pub struct AppContext"));
+        assert!(files["items_crud.rs"].contains("impl __db::FromRow"));
+        assert!(!files["items_crud.rs"].contains("pub struct ItemsKey"));
+    }
+    let mut r = request(
+        "qdrant",
+        json!([]),
+        json!({"kind":"qdrant","single":false,"vectors":{"default":{"dimension":3,"multi":false}},"sparse":[]}),
+    );
+    r.crud = true;
+    let files = compile(&r).unwrap();
+    assert!(!files.contains_key("__orm_db.rs"));
+    assert!(files.contains_key("__orm_http.rs"));
+}

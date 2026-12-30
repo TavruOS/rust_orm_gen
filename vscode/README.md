@@ -15,6 +15,7 @@ Run **Rust ORM: Open User Guide** to open the bundled guides in VS Code's Markdo
 - [PostgreSQL: design, migrate and generate Rust](guides/postgres-workflow.md): draft editing, exact SQL review, saved plans, confirmed Apply, history, source preview, generation/check/force.
 - [DuckDB, MariaDB and SQLite](guides/relational-explorers.md): official client setup and read-only relational exploration.
 - [Read records and generate provider CRUD](guides/crud-and-data-preview.md): the bottom data inspector, generated operations, driver setup and limits.
+- [Application queries and a lightweight context](guides/application-context.md): typed repositories, named projections, bound SQL, streaming, batches and explicit transactions.
 - [Typed models for other providers](guides/typed-models.md): Serde model preview/generation, type mappings and application responsibilities.
 - [ChromaDB, Pinecone, Qdrant, Weaviate and Zilliz/Milvus](guides/vector-explorers.md): connection scope, authentication and index/collection metadata.
 - [Troubleshooting and migration recovery](guides/troubleshooting.md): TLS, permissions, drift, interrupted Apply and protected output.

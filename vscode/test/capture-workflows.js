@@ -613,6 +613,18 @@ async function postgres() {
       ),
     );
     await snapshot(page, "postgres-rust", evidence);
+    await page.locator("#code-file").selectOption("mod.rs");
+    assert.ok(
+      (await page.locator("#code-output").innerText()).includes(
+        "table_customers",
+      ),
+    );
+    await snapshot(
+      page,
+      "application-context",
+      evidence +
+        "; self-contained application context exports and typed repositories",
+    );
     const generated = path.join(h.root, "generated");
     const generate = async (mode, force = false) => {
       h.folders.push([h.uri(generated)]);
@@ -787,7 +799,7 @@ async function main() {
           "Live disposable authenticated Milvus 3.0.8 container; actual metadata, record preview and generated Rust",
         ),
     });
-    assert.equal(shots.length, 39);
+    assert.equal(shots.length, 40);
     const sourceHashes = {};
     for (const file of [
       "vscode/media/designer.html",
@@ -801,6 +813,16 @@ async function main() {
       "vscode/src/rust-setup.js",
       "vscode/src/cargo-check.js",
       "src/main.rs",
+      "src/context.rs",
+      "src/crud.rs",
+      "src/generator.rs",
+      "src/application.rs",
+      "src/application/error.rs",
+      "src/application/async_options.rs",
+      "src/application/postgres.rs",
+      "src/application/generation.rs",
+      "src/application/sqlx.rs.txt",
+      "src/application/duckdb.rs.txt",
       "vscode/src/providers.js",
       "vscode/src/vector-providers.js",
       "src/models.rs",

@@ -1,0 +1,50 @@
+/// Errors from application queries. Cancellation/timeout does not prove a write rolled back.
+#[derive(Debug)]
+pub enum DbError {
+    InvalidInput(&'static str),
+    NotFound,
+    MultipleRows,
+    RowLimitExceeded,
+    Cancelled,
+    TimedOut,
+    Database(Box<dyn std::error::Error + Send + Sync>),
+}
+impl std::fmt::Display for DbError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidInput(message) => f.write_str(message),
+            Self::NotFound => f.write_str("query returned no row"),
+            Self::MultipleRows => f.write_str("query returned more than one row"),
+            Self::RowLimitExceeded => f.write_str("query exceeded its row limit"),
+            Self::Cancelled => {
+                f.write_str("operation cancelled; verify write outcomes before retrying")
+            }
+            Self::TimedOut => {
+                f.write_str("operation timed out; verify write outcomes before retrying")
+            }
+            Self::Database(error) => write!(f, "database operation failed: {error}"),
+        }
+    }
+}
+impl std::error::Error for DbError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Database(error) => Some(error.as_ref()),
+            _ => None,
+        }
+    }
+}
+impl DbError {
+    pub fn database(error: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::Database(Box::new(error))
+    }
+}
+pub type DbResult<T> = Result<T, DbError>;
+pub const MAX_BATCH: usize = 1000;
+pub(crate) fn batch_size(size: usize) -> DbResult<()> {
+    if size > MAX_BATCH {
+        Err(DbError::InvalidInput("batch exceeds 1000 commands"))
+    } else {
+        Ok(())
+    }
+}

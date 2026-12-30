@@ -13,6 +13,7 @@ These guides track the current development source. Saved diagrams, query/compari
 | [PostgreSQL: design, migrate and generate Rust](postgres-workflow.md) | Add a draft field/table, review SQL, apply, inspect history, preview and generate Rust |
 | [DuckDB, MariaDB and SQLite](relational-explorers.md) | Configure an official client and explore an existing relational catalog |
 | [Read records and generate provider CRUD](crud-and-data-preview.md) | Inspect up to ten records and generate database operations for application use |
+| [Application queries and a lightweight context](application-context.md) | Use typed table access, SQL projections, streaming, bounded batches and explicit transactions |
 | [Typed models for other providers](typed-models.md) | Preview/generate Serde models from imported relational or vector definitions |
 | [ChromaDB, Pinecone, Qdrant, Weaviate and Zilliz/Milvus](vector-explorers.md) | Connect to a vector service and inspect index/collection definitions |
 | [Troubleshooting and migration recovery](troubleshooting.md) | Resolve connection, drift, checksum, interrupted-Apply and generation problems |

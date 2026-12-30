@@ -39,11 +39,12 @@ For DuckDB, MariaDB, SQLite or the supported vector providers, use the [provider
 
 ## Use the output
 
-Output includes `mod.rs`, a model file, and a CRUD file per table. Add `mod db;` to your application. Add these dependencies, retaining only codecs your schema uses:
+Relational CRUD output includes `mod.rs`, `__orm_db.rs`, a model file, and a CRUD file per table. Add `mod db;` to your application. Add these dependencies, retaining only codecs your schema uses:
 
 ```toml
 [dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+futures-util = "0.3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tokio-postgres = { version = "0.7.18", features = ["with-chrono-0_4", "with-uuid-1", "with-serde_json-1"] }
 serde = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", features = ["serde"] }
@@ -67,6 +68,8 @@ let loaded = db::customers_crud::get_customers(&client, customer.customer_id).aw
 The database supplies generated IDs and defaults. Insert inputs omit columns with defaults, identity, or computed expressions; to override defaults, customize the generated source or write explicit SQL. Update uses a full row and excludes primary keys, identity, and computed fields. Missing rows and decoding failures return errors; delete reports whether a row was removed.
 
 Arbitrary and composite primary keys receive get/delete/update methods; key arguments follow declared primary-key order. Tables without primary keys receive create/list only. Update is omitted when there are no writable non-key columns. Keyed lists order by primary key; unkeyed list order is unspecified.
+
+The development generator also provides [application queries and a lightweight context](vscode/guides/application-context.md): typed table access, explicit SQL projections, streaming reads, bounded batches and caller-owned transactions.
 
 ## Regenerate safely
 

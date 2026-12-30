@@ -76,7 +76,8 @@ fn sql(request: &Request, table: &Table) -> Result<String, OrmError> {
         .collect::<Vec<_>>();
     let mut selected = Vec::new();
     let mut mapping = Vec::new();
-    for (i, c) in columns.iter().enumerate() {
+    for c in &columns {
+        let index = format!("{:?}", c.name);
         let ty = sql_type(provider, &c.data_type, 0)?;
         let nullable_ty = if c.nullable {
             format!("Option<{ty}>")
@@ -96,15 +97,15 @@ fn sql(request: &Request, table: &Table) -> Result<String, OrmError> {
             }
             select = format!("CAST({select} AS JSON)");
             if c.nullable {
-                format!("row.get::<_,Option<String>>({i})?.map(|json|serde_json::from_str(&json)).transpose()?")
+                format!("row.get::<_,Option<String>>({index})?.map(|json|serde_json::from_str(&json)).transpose()?")
             } else {
-                format!("serde_json::from_str(&row.get::<_,String>({i})?)?")
+                format!("serde_json::from_str(&row.get::<_,String>({index})?)?")
             }
         } else if !duck && ty == "serde_json::Value" {
             if c.nullable {
-                format!("row.try_get::<Option<sqlx::types::Json<serde_json::Value>>,_>({i})?.map(|json|json.0)")
+                format!("row.try_get::<Option<sqlx::types::Json<serde_json::Value>>,_>({index})?.map(|json|json.0)")
             } else {
-                format!("row.try_get::<sqlx::types::Json<serde_json::Value>,_>({i})?.0")
+                format!("row.try_get::<sqlx::types::Json<serde_json::Value>,_>({index})?.0")
             }
         } else {
             if provider == "sqlite" && ty == "rust_decimal::Decimal" {
@@ -125,12 +126,12 @@ fn sql(request: &Request, table: &Table) -> Result<String, OrmError> {
                 select = format!("CAST({select} AS CHAR)");
             }
             if duck {
-                format!("row.get::<_,{nullable_ty}>({i})?")
+                format!("row.get::<_,{nullable_ty}>({index})?")
             } else {
-                format!("row.try_get::<{nullable_ty},_>({i})?")
+                format!("row.try_get::<{nullable_ty},_>({index})?")
             }
         };
-        selected.push(select);
+        selected.push(format!("{select} AS {}", quote(provider, &c.name)));
         mapping.push(format!("{}: {decode}", field_name(&c.name)));
     }
     let decode = format!("Ok({model} {{ {} }})", mapping.join(","));
@@ -158,6 +159,7 @@ fn sql(request: &Request, table: &Table) -> Result<String, OrmError> {
         quote(provider, &table.name)
     );
     let projection = selected.join(",");
+    code += &format!("pub const SELECT_COLUMNS: &str = {projection:?};\n");
     if provider == "mariadb"
         && columns
             .iter()
@@ -317,7 +319,77 @@ fn sql(request: &Request, table: &Table) -> Result<String, OrmError> {
     } else {
         code += "// No primary key: get/update/delete are deliberately not emitted.\n";
     }
+    code += &relational_repository(provider, table, !keys.is_empty(), !changes.is_empty());
     Ok(code)
+}
+
+fn relational_repository(provider: &str, table: &Table, keyed: bool, writable: bool) -> String {
+    let module = module_name(&table.name);
+    let input = type_name(&table.name);
+    let model = format!("super::{module}::{input}");
+    let duck = provider == "duckdb";
+    let async_kw = if duck { "" } else { "async " };
+    let await_kw = if duck { "" } else { ".await" };
+    let mutable = if duck { "" } else { "mut " };
+    let run = |body: &str| {
+        if duck {
+            format!("self.context.options.run(self.context.client(), || {{ {body} }})")
+        } else {
+            format!(
+                "let options=self.context.options.clone(); options.run(async {{ {body} }}).await"
+            )
+        }
+    };
+    let row = if duck {
+        "duckdb::Row<'_>"
+    } else if provider == "mariadb" {
+        "sqlx::mysql::MySqlRow"
+    } else {
+        "sqlx::sqlite::SqliteRow"
+    };
+    let mut code = format!(
+        r#"
+use super::__orm_db as __db;
+impl __db::FromRow for {model} {{ fn from_row(row:&{row}) -> __db::DbResult<Self> {{ decode(row).map_err(__db::DbError::Database) }} }}
+pub struct __OrmRepository<'ctx,'conn> {{ context: &'ctx {mutable}__db::AppContext<'conn> }}
+impl<'ctx,'conn> __OrmRepository<'ctx,'conn> {{
+    pub(super) fn new(context:&'ctx {mutable}__db::AppContext<'conn>) -> Self {{ Self {{ context }} }}
+"#
+    );
+    for (method, args, call, result) in [
+        (
+            "create",
+            format!("entity:&New{input}"),
+            "create(self.context.client(),entity)".to_string(),
+            "u64".to_string(),
+        ),
+        (
+            "list",
+            "limit:i64,offset:i64".into(),
+            "list(self.context.client(),limit,offset)".into(),
+            format!("Vec<{model}>"),
+        ),
+    ] {
+        code += &format!(
+            "pub {async_kw}fn {method}(&{mutable}self,{args})->__db::DbResult<{result}> {{ "
+        );
+        if method == "list" {
+            code+="if !(1..=1000).contains(&limit) || offset<0 || limit as u128>self.context.options.row_limit as u128 { return Err(__db::DbError::InvalidInput(\"list limit must be 1..=1000 within the context row limit; offset must be nonnegative\")); }";
+        }
+        code += &run(&format!(
+            "{call}{await_kw}.map_err(__db::DbError::Database)"
+        ));
+        code += "}\n";
+    }
+    code+=&format!("pub {async_kw}fn create_many(&{mutable}self,entities:&[New{input}])->__db::DbResult<u64>{{ __db::batch_size(entities.len())?; {} }}\n",run(&format!("let mut affected=0; for entity in entities {{ if self.context.options.cancellation.is_cancelled() {{ return Err(__db::DbError::Cancelled); }} affected+=create(self.context.client(),entity){await_kw}.map_err(__db::DbError::Database)?; }} Ok(affected)")));
+    if keyed {
+        code+=&format!("pub {async_kw}fn get(&{mutable}self,key:&{input}Key)->__db::DbResult<Option<{model}>> {{ {} }}\n",run(&format!("get(self.context.client(),key){await_kw}.map_err(__db::DbError::Database)")));
+        code+=&format!("pub {async_kw}fn delete(&{mutable}self,key:&{input}Key)->__db::DbResult<u64> {{ {} }}\n",run(&format!("delete(self.context.client(),key){await_kw}.map_err(__db::DbError::Database)")));
+        if writable {
+            code+=&format!("pub {async_kw}fn update(&{mutable}self,key:&{input}Key,entity:&Update{input})->__db::DbResult<u64> {{ {} }}\n",run(&format!("update(self.context.client(),key,entity){await_kw}.map_err(__db::DbError::Database)")));
+        }
+    }
+    code + "}\n"
 }
 
 pub(super) fn add(request: &Request, files: &mut BTreeMap<String, String>) -> Result<(), OrmError> {
@@ -351,6 +423,21 @@ pub(super) fn add(request: &Request, files: &mut BTreeMap<String, String>) -> Re
         );
         modules.push("__orm_http".into());
     }
+    let relational = ["duckdb", "mariadb", "sqlite"].contains(&request.provider.as_str());
+    if relational {
+        if files.contains_key("__orm_db.rs") {
+            return Err(invalid("Model collides with application support module"));
+        }
+        files.insert(
+            "__orm_db.rs".into(),
+            format!(
+                "{}{}",
+                context::MARKER,
+                crate::application::generation::relational_support(&request.provider)
+            ),
+        );
+        modules.push("__orm_db".into());
+    }
     let index = files.get_mut("mod.rs").unwrap();
     *index = index
         .replace("Typed models only.", "Typed models and provider CRUD.")
@@ -361,6 +448,16 @@ pub(super) fn add(request: &Request, files: &mut BTreeMap<String, String>) -> Re
     *index+="// CRUD dependencies: sqlx 0.8 (runtime-tokio, mysql/sqlite, chrono, rust_decimal, json), or duckdb 1.20001 (chrono, uuid, serde_json, rust_decimal), or reqwest 0.12 (json).\n";
     for module in modules {
         *index += &format!("pub mod {module};\n");
+    }
+    if relational {
+        *index += &crate::application::generation::relational_index(
+            &request.provider,
+            &request
+                .tables
+                .iter()
+                .map(|table| module_name(&table.name))
+                .collect::<Vec<_>>(),
+        );
     }
     Ok(())
 }

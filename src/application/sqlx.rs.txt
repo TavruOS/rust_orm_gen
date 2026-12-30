@@ -1,0 +1,105 @@
+pub type Query<'q> = sqlx::query::Query<'q, __DB__, __ARGS__>;
+pub trait FromRow: Sized {
+    fn from_row(row: &__ROW__) -> DbResult<Self>;
+}
+/// Borrows a connection, or a dereferenced application-owned transaction.
+pub struct AppContext<'a> {
+    client: &'a mut __CONNECTION__,
+    pub options: QueryOptions,
+}
+impl<'a> AppContext<'a> {
+    pub fn new(client: &'a mut __CONNECTION__) -> Self {
+        Self {
+            client,
+            options: QueryOptions::default(),
+        }
+    }
+    pub fn client(&mut self) -> &mut __CONNECTION__ {
+        &mut *self.client
+    }
+    pub async fn query<T: FromRow>(&mut self, query: Query<'_>) -> DbResult<Vec<T>> {
+        let mut result = Vec::new();
+        self.query_each(query, |row| {
+            result.push(row);
+            Ok(())
+        })
+        .await?;
+        Ok(result)
+    }
+    pub async fn query_each<T: FromRow>(
+        &mut self,
+        query: Query<'_>,
+        mut visit: impl FnMut(T) -> DbResult<()>,
+    ) -> DbResult<()> {
+        use futures_util::TryStreamExt;
+        let options = self.options.clone();
+        let limit = options.row_limit;
+        let client = &mut *self.client;
+        options
+            .run(async {
+                let mut rows = query.fetch(client);
+                let mut count = 0;
+                while let Some(row) = rows.try_next().await.map_err(DbError::database)? {
+                    options.validate()?;
+                    if count == limit {
+                        return Err(DbError::RowLimitExceeded);
+                    }
+                    count += 1;
+                    visit(T::from_row(&row)?)?;
+                }
+                Ok(())
+            })
+            .await
+    }
+    pub async fn query_optional<T: FromRow>(&mut self, query: Query<'_>) -> DbResult<Option<T>> {
+        use futures_util::TryStreamExt;
+        let options = self.options.clone();
+        let client = &mut *self.client;
+        options
+            .run(async {
+                let mut rows = query.fetch(client);
+                let first = rows.try_next().await.map_err(DbError::database)?;
+                if first.is_some() && rows.try_next().await.map_err(DbError::database)?.is_some() {
+                    return Err(DbError::MultipleRows);
+                }
+                first.as_ref().map(T::from_row).transpose()
+            })
+            .await
+    }
+    pub async fn query_one<T: FromRow>(&mut self, query: Query<'_>) -> DbResult<T> {
+        self.query_optional(query).await?.ok_or(DbError::NotFound)
+    }
+    pub async fn execute(&mut self, query: Query<'_>) -> DbResult<u64> {
+        let options = self.options.clone();
+        let client = &mut *self.client;
+        options
+            .run(async {
+                query
+                    .execute(client)
+                    .await
+                    .map(|result| result.rows_affected())
+                    .map_err(DbError::database)
+            })
+            .await
+    }
+    /// Sequential commands. Use an application-owned transaction for atomicity.
+    pub async fn execute_many(&mut self, queries: Vec<Query<'_>>) -> DbResult<u64> {
+        batch_size(queries.len())?;
+        let options = self.options.clone();
+        let client = &mut *self.client;
+        options
+            .run(async {
+                let mut affected = 0;
+                for query in queries {
+                    options.validate()?;
+                    affected += query
+                        .execute(&mut *client)
+                        .await
+                        .map_err(DbError::database)?
+                        .rows_affected();
+                }
+                Ok(affected)
+            })
+            .await
+    }
+}
