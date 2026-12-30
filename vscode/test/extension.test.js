@@ -866,13 +866,10 @@ test("row previews are ephemeral, use bound schema/table arguments, and hide ser
   const version = h.panel.document.version,
     text = h.panel.document.getText();
   h.cli.sample = async ({ args }) => {
-    assert.deepEqual([...args], [
-      "sample",
-      "--schema",
-      "public",
-      "--table",
-      "accounts",
-    ]);
+    assert.deepEqual(
+      [...args],
+      ["sample", "--schema", "public", "--table", "accounts"],
+    );
     return {
       stdout: JSON.stringify({
         columns: ["id", "note"],
@@ -999,5 +996,160 @@ test("non-PostgreSQL CRUD preview requests contain verified primary-key order an
   assert.equal(
     h.panel.messages.findLast((m) => m.type === "code").files[0].name,
     "items_crud.rs",
+  );
+});
+
+test("diagram save, reopen and undo retain a saved migration", async (t) => {
+  const h = await planned(t),
+    before = h.panel.read();
+  const diagrams = [
+    ...structuredClone(before.diagrams),
+    {
+      id: "billing",
+      name: "Billing",
+      tables: ["accounts"],
+      positions: { accounts: { x: 700, y: 30 } },
+    },
+  ];
+  await h.panel.handle({
+    type: "edit",
+    doc: before.design,
+    diagrams,
+    activeDiagram: "billing",
+    version: h.panel.document.version,
+  });
+  assert.deepEqual(h.panel.read().pendingMigration, before.pendingMigration);
+  await h.panel.handle({ type: "save" });
+  await h.reopen();
+  assert.deepEqual(h.panel.read().diagrams, diagrams);
+  await h.panel.handle({
+    type: "edit",
+    doc: h.panel.read().design,
+    diagrams: before.diagrams,
+    activeDiagram: "all",
+    version: h.panel.document.version,
+  });
+  await h.panel.handle({ type: "undo" });
+  assert.equal(h.panel.read().activeDiagram, "billing");
+});
+test("comparison and metadata exports preserve the design and migration", async (t) => {
+  const h = await planned(t),
+    before = D.serializeDocument(h.panel.read());
+  await h.panel.handle({ type: "compare", source: "live" });
+  assert.ok(
+    h.panel.messages
+      .findLast((m) => m.type === "comparison")
+      .report.differences.some((d) => d.status === "Missing in target"),
+  );
+  const html = h.uri(path.join(h.root, "schema.html"));
+  h.saveUris.push(html);
+  await h.panel.handle({ type: "export", format: "html" });
+  assert.ok((await fs.readFile(html.fsPath, "utf8")).includes("<svg"));
+  const report = h.uri(path.join(h.root, "comparison.md"));
+  h.saveUris.push(report);
+  await h.panel.handle({ type: "exportComparison" });
+  assert.ok(
+    (await fs.readFile(report.fsPath, "utf8")).includes("Missing in target"),
+  );
+  assert.equal(D.serializeDocument(h.panel.read()), before);
+  h.saveUris.push(h.panel.document.uri);
+  await h.panel.handle({ type: "export", format: "html" });
+  assert.equal(await fs.readFile(h.panel.document.uri.fsPath, "utf8"), before);
+});
+test("query requests are temporary and CSV becomes stale after edits", async (t) => {
+  const h = await harness(t);
+  await h.connect();
+  h.cli.query = async ({ args }) => {
+    assert.equal(
+      JSON.parse(await fs.readFile(args[2], "utf8")).table,
+      "accounts",
+    );
+    return {
+      stdout: JSON.stringify({
+        columns: ["id"],
+        rows: [["17"]],
+        sql: "SELECT id FROM accounts LIMIT 2",
+        note: "read-only",
+      }),
+    };
+  };
+  await h.panel.handle({
+    type: "query",
+    request: {
+      schema: "public",
+      table: "accounts",
+      columns: ["id"],
+      orderBy: null,
+      descending: false,
+      limit: 2,
+      filter: null,
+    },
+  });
+  assert.equal(
+    h.panel.messages.findLast((m) => m.type === "query").data.rows[0][0],
+    "17",
+  );
+  assert.ok(!D.serializeDocument(h.panel.read()).includes('"rows"'));
+  const uri = h.uri(path.join(h.root, "rows.csv"));
+  h.saveUris.push(uri);
+  await h.panel.handle({ type: "queryCsv" });
+  assert.ok((await fs.readFile(uri.fsPath, "utf8")).includes('"17"'));
+  await h.addDraft();
+  await h.panel.handle({ type: "queryCsv" });
+  errorMatches(h.panel, /Run a query against the current design/);
+});
+
+test("documentation export replaces a linked destination without overwriting its original file", async (t) => {
+  const h = await planned(t);
+  const original = await fs.readFile(h.panel.document.uri.fsPath, "utf8");
+  const alias = h.uri(path.join(h.root, "alias.html"));
+  await fs.link(h.panel.document.uri.fsPath, alias.fsPath);
+  h.saveUris.push(alias);
+  await h.panel.handle({ type: "export", format: "html" });
+  assert.equal(
+    await fs.readFile(h.panel.document.uri.fsPath, "utf8"),
+    original,
+  );
+  assert.match(await fs.readFile(alias.fsPath, "utf8"), /<!doctype html>/);
+});
+test("CSV export rejects a design changed while its save dialog was open", async (t) => {
+  const h = await harness(t);
+  await h.connect();
+  h.cli.query = async () => ({
+    stdout: JSON.stringify({ columns: ["id"], rows: [["17"]] }),
+  });
+  await h.panel.handle({
+    type: "query",
+    request: {
+      schema: "public",
+      table: "accounts",
+      columns: ["id"],
+      limit: 1,
+      descending: false,
+    },
+  });
+  const target = h.uri(path.join(h.root, "stale.csv"));
+  h.vscode.window.showSaveDialog = async () => {
+    const next = h.panel.read();
+    next.generation.output = "changed-during-save";
+    h.panel.document.replace(D.serializeDocument(next));
+    return target;
+  };
+  await h.panel.handle({ type: "queryCsv" });
+  await assert.rejects(fs.access(target.fsPath));
+  errorMatches(h.panel, /changed|Run a query/);
+});
+test("comparison with a missing live schema reports missing tables", async (t) => {
+  const h = await harness(t);
+  await h.connect();
+  h.cli.inspect = async () => ({ stdout: "null" });
+  await h.panel.handle({ type: "compare", source: "live" });
+  const report = h.panel.messages.findLast(
+    (message) => message.type === "comparison",
+  )?.report;
+  assert.ok(
+    report?.differences.some(
+      (entry) => entry.kind === "Table" && entry.status === "Missing in target",
+    ),
   );
 });

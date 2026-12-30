@@ -5,6 +5,12 @@
   const M = globalThis.OrmModel;
   const $ = (id) => document.getElementById(id);
   let doc = api.getState()?.doc || M.example();
+  let diagrams = api.getState()?.diagrams || [
+    { id: "all", name: "All objects", tables: [], positions: {} },
+  ];
+  let activeDiagram = api.getState()?.activeDiagram || "all";
+  let comparison = null;
+  let comparisonSignature = "";
   let selected = doc.tables[0]?.name;
   let checked = new Set(doc.tables.filter((t) => !t.draft).map((t) => t.name));
   let live = false;
@@ -53,11 +59,11 @@
       : "";
   }
   function remember() {
-    api.setState({ doc });
+    api.setState({ doc, diagrams, activeDiagram });
   }
   function change(action) {
     if (busy) return;
-    const backup = structuredClone(doc);
+    const backup = structuredClone({ doc, diagrams, activeDiagram });
     try {
       action();
       M.validate(doc);
@@ -66,7 +72,7 @@
       send("edit", { doc, selection: [...checked], version });
       return true;
     } catch (error) {
-      doc = backup;
+      ({ doc, diagrams, activeDiagram } = backup);
       remember();
       render();
       status(error.message, true);
@@ -77,6 +83,10 @@
     if (busy) return;
     setBusy(true);
     status("Working… wait before editing or saving.");
+    if (type === "edit") {
+      storeDiagram();
+      extra = { ...extra, diagrams, activeDiagram };
+    }
     api.postMessage({ type, ...extra });
   }
   async function ask(label, value = "", confirmOnly = false) {
@@ -123,7 +133,7 @@
       );
     return primary ? "PK" : foreign ? "FK" : "";
   }
-  function position(table, index) {
+  function position(table, index, tables = doc.tables) {
     if (
       !table.position ||
       !Number.isFinite(table.position.x) ||
@@ -133,7 +143,7 @@
       for (let row = 0; row < Math.floor(index / 2); row++)
         y +=
           Math.max(
-            ...doc.tables
+            ...tables
               .slice(row * 2, row * 2 + 2)
               .map((t) => 44 + Math.max(1, t.columns.length) * 34),
           ) + 85;
@@ -141,9 +151,49 @@
     }
     return table.position;
   }
+  function matches(table) {
+    const query = $("filter").value.trim().toLowerCase();
+    return (
+      !query ||
+      table.name.toLowerCase().includes(query) ||
+      table.columns.some((column) => column.name.toLowerCase().includes(query))
+    );
+  }
+  function visibleTables() {
+    const diagram = diagrams.find((item) => item.id === activeDiagram);
+    const members = doc.tables.filter(
+      (table) => activeDiagram === "all" || diagram.tables.includes(table.name),
+    );
+    if ($("diagram-scope").value !== "related") return members.filter(matches);
+    const names = new Set([selected]);
+    for (const relation of doc.catalog.relationships) {
+      if (
+        relation.from_schema === doc.schema &&
+        relation.from_table === selected &&
+        relation.to_schema === doc.schema
+      )
+        names.add(relation.to_table);
+      if (
+        relation.to_schema === doc.schema &&
+        relation.to_table === selected &&
+        relation.from_schema === doc.schema
+      )
+        names.add(relation.from_table);
+    }
+    for (const table of doc.tables)
+      for (const column of table.columns)
+        if (column.reference) {
+          if (table.name === selected) names.add(column.reference.table);
+          if (column.reference.table === selected) names.add(table.name);
+        }
+    return members.filter((table) => names.has(table.name));
+  }
   function relations() {
     const svg = $("relations");
     svg.replaceChildren();
+    const visible = new Map(
+      visibleTables().map((table) => [table.name, table]),
+    );
     const edges = doc.catalog.relationships
       .filter((f) => f.from_schema === doc.schema && f.to_schema === doc.schema)
       .map((f) => ({
@@ -166,8 +216,8 @@
                 : "N → 1",
           });
     for (const edge of edges) {
-      const from = doc.tables.find((t) => t.name === edge.from),
-        to = doc.tables.find((t) => t.name === edge.to);
+      const from = visible.get(edge.from),
+        to = visible.get(edge.to);
       if (!from || !to) continue;
       const a = from.position,
         b = to.position;
@@ -203,6 +253,11 @@
   function choose(name) {
     if (busy) return;
     selected = name;
+    if (
+      $("diagram-scope").value === "matches" &&
+      !matches(doc.tables.find((table) => table.name === name))
+    )
+      $("filter").value = "";
     sampleKey = "";
     editingColumn = null;
     render();
@@ -248,7 +303,205 @@
   }
   $("data-refresh").addEventListener("click", () => requestRows(true));
   $("data-namespace").addEventListener("change", () => requestRows(true));
+  function storeDiagram() {
+    const current = diagrams.find((diagram) => diagram.id === activeDiagram);
+    current.positions = Object.fromEntries(
+      doc.tables
+        .filter(
+          (table) =>
+            activeDiagram === "all" || current.tables.includes(table.name),
+        )
+        .filter((table) => table.position)
+        .map((table) => [table.name, structuredClone(table.position)]),
+    );
+  }
+  function loadDiagram(id) {
+    activeDiagram = id;
+    const positions = diagrams.find((diagram) => diagram.id === id).positions;
+    const all = diagrams[0].positions;
+    for (const table of doc.tables) {
+      const point = Object.hasOwn(positions, table.name)
+        ? positions[table.name]
+        : Object.hasOwn(all, table.name)
+          ? all[table.name]
+          : null;
+      if (point) table.position = structuredClone(point);
+    }
+  }
+  function renderQueryForm() {
+    const chosen = $("query-table").value || selected;
+    $("query-table").replaceChildren(
+      ...doc.tables
+        .filter((table) => !table.draft)
+        .map((table) => new Option(table.name, table.name)),
+    );
+    if (doc.tables.some((table) => !table.draft && table.name === chosen))
+      $("query-table").value = chosen;
+    const table = doc.tables.find(
+      (table) => table.name === $("query-table").value,
+    );
+    const fields =
+      table?.columns
+        .filter((column) => !column.draft)
+        .map((column) => column.name) || [];
+    const old =
+      $("query-columns").dataset.table === table?.name
+        ? new Set(
+            [...$("query-columns").selectedOptions].map(
+              (option) => option.value,
+            ),
+          )
+        : new Set(fields.slice(0, 20));
+    $("query-columns").replaceChildren(
+      ...fields.map((name) => new Option(name, name, false, old.has(name))),
+    );
+    $("query-columns").dataset.table = table?.name || "";
+    for (const id of ["query-filter-column", "query-order"]) {
+      const value = $(id).value;
+      $(id).replaceChildren(
+        new Option(id === "query-order" ? "Unspecified" : "No filter", ""),
+        ...fields.map((name) => new Option(name, name)),
+      );
+      if (fields.includes(value)) $(id).value = value;
+    }
+  }
+  function renderComparison() {
+    if (comparison && comparisonSignature !== signature(doc)) comparison = null;
+    $("compare-export").disabled = !comparison;
+    $("compare-results").replaceChildren();
+    if (!comparison) {
+      $("compare-note").textContent =
+        "No current comparison. Run again after schema changes.";
+      return;
+    }
+    const query = $("compare-filter").value.toLowerCase();
+    const differences = comparison.differences.filter((item) =>
+      JSON.stringify(item).toLowerCase().includes(query),
+    );
+    $("compare-note").textContent =
+      `Expected: current ${comparison.source} design → Actual: ${comparison.label}. ${differences.length} of ${comparison.differences.length} differences. No changes applied.`;
+    for (const item of differences) {
+      const row = text("details", "", "operation-row");
+      row.append(
+        text(
+          "summary",
+          `${item.status} · ${item.kind} · ${item.table} ${item.name}`,
+        ),
+        text(
+          "pre",
+          "Expected:\n" +
+            JSON.stringify(item.expected, null, 2) +
+            "\nActual:\n" +
+            JSON.stringify(item.actual, null, 2),
+        ),
+      );
+      $("compare-results").append(row);
+    }
+  }
+  $("diagram").addEventListener("change", () =>
+    change(() => {
+      storeDiagram();
+      loadDiagram($("diagram").value);
+    }),
+  );
+  $("diagram-add").addEventListener("click", async () => {
+    const name = await ask("Name this diagram (current visible objects)");
+    if (!name?.trim()) return;
+    change(() => {
+      if (diagrams.length >= 30) throw Error("At most 30 diagrams per design.");
+      storeDiagram();
+      const tables = visibleTables().map((table) => table.name);
+      if (!tables.length)
+        throw Error("Show at least one object before saving a diagram.");
+      const id =
+        "diagram_" + Date.now() + "_" + Math.random().toString(16).slice(2);
+      diagrams.push({ id, name: name.trim(), tables, positions: {} });
+      activeDiagram = id;
+    });
+  });
+  $("diagram-rename").addEventListener("click", async () => {
+    const diagram = diagrams.find((item) => item.id === activeDiagram);
+    const name = await ask("Rename diagram", diagram.name);
+    if (name?.trim() && activeDiagram !== "all")
+      change(() => {
+        diagram.name = name.trim();
+      });
+  });
+  $("diagram-remove").addEventListener("click", async () => {
+    if (
+      activeDiagram === "all" ||
+      !(await ask(
+        "Remove this diagram? Tables and database objects are retained; Undo restores the diagram.",
+        "",
+        true,
+      ))
+    )
+      return;
+    change(() => {
+      diagrams = diagrams.filter((diagram) => diagram.id !== activeDiagram);
+      loadDiagram("all");
+    });
+  });
+  $("export-html").addEventListener("click", () =>
+    send("export", { format: "html" }),
+  );
+  $("export-md").addEventListener("click", () =>
+    send("export", { format: "md" }),
+  );
+  $("view-query").addEventListener("click", () => showView("query"));
+  $("view-compare").addEventListener("click", () => showView("compare"));
+  $("compare-live").addEventListener("click", () =>
+    send("compare", { source: "live" }),
+  );
+  $("compare-file").addEventListener("click", () =>
+    send("compare", { source: "file" }),
+  );
+  $("compare-filter").addEventListener("input", renderComparison);
+  $("compare-export").addEventListener("click", () => send("exportComparison"));
+  $("query-table").addEventListener("change", renderQueryForm);
+  $("query-run").addEventListener("click", () => {
+    $("query-csv").disabled = true;
+    $("query-grid").querySelector("thead").replaceChildren();
+    $("query-grid").querySelector("tbody").replaceChildren();
+    $("query-sql").textContent = "";
+    $("query-note").textContent = "Running bounded read-only SELECT…";
+    send("query", {
+      request: {
+        schema: doc.schema,
+        table: $("query-table").value,
+        columns: [...$("query-columns").selectedOptions].map(
+          (option) => option.value,
+        ),
+        limit: Number($("query-limit").value),
+        orderBy: $("query-order").value || null,
+        descending: $("query-direction").value === "desc",
+        filter: $("query-filter-column").value
+          ? {
+              column: $("query-filter-column").value,
+              operator: $("query-operator").value,
+              value: $("query-value").value,
+            }
+          : null,
+      },
+    });
+  });
+  $("query-csv").addEventListener("click", () => send("queryCsv"));
   function render() {
+    const chosenDiagram = activeDiagram;
+    $("diagram").replaceChildren(
+      ...diagrams.map((diagram) => new Option(diagram.name, diagram.id)),
+    );
+    $("diagram").value = chosenDiagram;
+    $("diagram-rename").disabled = $("diagram-remove").disabled =
+      activeDiagram === "all";
+    $("view-query").disabled = capabilities.kind !== "relational";
+    $("query-run").disabled =
+      !live ||
+      capabilities.kind !== "relational" ||
+      !doc.tables.some((table) => !table.draft);
+    $("compare-live").disabled = !live;
+    renderQueryForm();
+    renderComparison();
     requestRows();
     capabilities.generation ||= capabilities.editable ? "crud" : "models";
     const objectNoun = capabilities.objectNoun || "collection";
@@ -352,9 +605,15 @@
           : "");
     $("tables").replaceChildren();
     $("cards").replaceChildren();
-    const query = $("filter").value.toLowerCase();
+    const visible = visibleTables();
+    const shown = new Set(visible.map((table) => table.name));
+    $("navigation-count").textContent =
+      `${doc.tables.filter(matches).length} matches · ${visible.length} on diagram · ${checked.size} selected for generation`;
+    $("select-matches").disabled = !capabilities.generation;
+    $("clear-selection").disabled = !capabilities.generation;
     doc.tables.forEach((table, index) => {
-      if (table.name.toLowerCase().includes(query)) {
+      position(table, index);
+      if (matches(table)) {
         const row = text(
           "div",
           "",
@@ -375,8 +634,26 @@
         const button = text("button", table.name);
         button.addEventListener("click", () => choose(table.name));
         row.append(checkbox, button, text("small", table.columns.length));
+        if (activeDiagram !== "all") {
+          const diagram = diagrams.find((item) => item.id === activeDiagram);
+          const member = diagram.tables.includes(table.name);
+          const toggle = text("button", member ? "−" : "+");
+          toggle.setAttribute(
+            "aria-label",
+            `${member ? "Remove" : "Add"} ${table.name} ${member ? "from" : "to"} diagram`,
+          );
+          toggle.addEventListener("click", () =>
+            change(() => {
+              diagram.tables = member
+                ? diagram.tables.filter((name) => name !== table.name)
+                : [...diagram.tables, table.name];
+            }),
+          );
+          row.append(toggle);
+        }
         $("tables").append(row);
       }
+      if (!shown.has(table.name)) return;
       const card = text(
         "article",
         "",
@@ -483,11 +760,11 @@
       $("cards").append(card);
     });
     $("surface").style.width =
-      Math.max(2000, ...doc.tables.map((t) => t.position.x + 350)) + "px";
+      Math.max(2000, ...visible.map((t) => t.position.x + 350)) + "px";
     $("surface").style.height =
       Math.max(
         1600,
-        ...doc.tables.map((t) => t.position.y + 150 + t.columns.length * 34),
+        ...visible.map((t) => t.position.y + 150 + t.columns.length * 34),
       ) + "px";
     relations();
     inspector();
@@ -497,8 +774,42 @@
     if (reviewedPlan && reviewedSignature !== signature(doc))
       reviewedPlan = null;
     $("changes-list").replaceChildren();
+    $("migration-summary").replaceChildren();
+    $("operation-count").textContent = "";
+    $("operation-filter").hidden = !reviewedPlan;
     if (reviewedPlan) {
-      for (const operation of reviewedPlan.operations) {
+      const plan = reviewedPlan;
+      const target = plan.target || {};
+      for (const [label, value] of [
+        ["Description", plan.description],
+        ["Database", target.database],
+        [
+          "Server",
+          `${target.serverAddress || "local socket"}:${target.serverPort || "local"}`,
+        ],
+        ["Schema", plan.schema],
+        ["Migration", plan.id],
+        ["Checksum", plan.checksum],
+        [
+          "Recovery",
+          pending && pending.id === plan.id
+            ? pending.status
+            : "Preview only · save the migration before Apply",
+        ],
+      ]) {
+        if (value == null) continue;
+        $("migration-summary").append(
+          text("dt", label),
+          text("dd", String(value)),
+        );
+      }
+      const query = $("operation-filter").value.trim().toLowerCase();
+      const operations = plan.operations.filter((operation) =>
+        JSON.stringify(operation).toLowerCase().includes(query),
+      );
+      $("operation-count").textContent =
+        `${operations.length} of ${plan.operations.length} operations · ${new Set(plan.operations.map((operation) => operation.table).filter(Boolean)).size} affected tables · transactional, additive only · no down migration`;
+      for (const operation of operations) {
         const row = text(
           "div",
           operation.kind +
@@ -507,6 +818,54 @@
             (operation.column ? "." + operation.column : ""),
           "operation-row",
         );
+        if (operation.table) {
+          const before = plan.baseline?.tables.find(
+            (table) => table.name === operation.table,
+          );
+          const after = plan.tables?.find(
+            (table) => table.name === operation.table,
+          );
+          if (operation.column) {
+            const describe = (column) =>
+              column
+                ? `${column.dataType} · ${column.nullable ? "nullable" : "required"}`
+                : "absent";
+            row.append(
+              text(
+                "p",
+                "Before: " +
+                  describe(
+                    before?.columns.find(
+                      (column) => column.name === operation.column,
+                    ),
+                  ) +
+                  " → After: " +
+                  describe(
+                    after?.columns.find(
+                      (column) => column.name === operation.column,
+                    ),
+                  ),
+                "hint",
+              ),
+            );
+          } else if (after)
+            row.append(
+              text(
+                "p",
+                `Before: ${before ? "existing table" : "absent"} → After: ${after.columns.length} columns`,
+                "hint",
+              ),
+            );
+          row.append(
+            text(
+              "p",
+              before
+                ? "Locks: existing table may block concurrent work; foreign-key validation can scan records."
+                : "Locks: new objects and referenced tables may acquire locks.",
+              "hint",
+            ),
+          );
+        }
         row.append(text("code", operation.sql));
         $("changes-list").append(row);
       }
@@ -834,11 +1193,23 @@
           },
         ],
       });
+      if (activeDiagram !== "all")
+        diagrams
+          .find((diagram) => diagram.id === activeDiagram)
+          .tables.push(name);
       selected = name;
     });
   });
   $("remove-table").addEventListener("click", () =>
     change(() => {
+      for (const diagram of diagrams) {
+        diagram.tables = diagram.tables.filter((name) => name !== selected);
+        diagram.positions = Object.fromEntries(
+          Object.entries(diagram.positions).filter(
+            ([name]) => name !== selected,
+          ),
+        );
+      }
       doc.tables = doc.tables.filter((t) => t.name !== selected);
       selected = doc.tables[0]?.name;
     }),
@@ -851,6 +1222,17 @@
     change(() => {
       const previous = table.name;
       table.name = name;
+      for (const diagram of diagrams) {
+        diagram.tables = diagram.tables.map((member) =>
+          member === previous ? name : member,
+        );
+        diagram.positions = Object.fromEntries(
+          Object.entries(diagram.positions).map(([member, point]) => [
+            member === previous ? name : member,
+            point,
+          ]),
+        );
+      }
       for (const target of doc.tables)
         for (const field of target.columns)
           if (field.reference?.table === previous) field.reference.table = name;
@@ -879,8 +1261,17 @@
     $("changes-view").hidden = name !== "changes";
     $("history-view").hidden = name !== "history";
     $("code-view").hidden = name !== "code";
+    $("query-view").hidden = name !== "query";
+    $("compare-view").hidden = name !== "compare";
     activeView = name;
-    for (const view of ["design", "changes", "history", "code"])
+    for (const view of [
+      "design",
+      "changes",
+      "history",
+      "code",
+      "query",
+      "compare",
+    ])
       $("view-" + view).setAttribute("aria-pressed", String(view === name));
   }
   $("view-code").addEventListener("click", () => showView("code"));
@@ -926,37 +1317,85 @@
     }
   });
   $("filter").addEventListener("input", render);
+  $("filter").addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      $("filter").value = "";
+      render();
+    }
+  });
+  $("diagram-scope").addEventListener("change", render);
+  $("operation-filter").addEventListener("input", renderChanges);
+  $("select-matches").addEventListener("click", () => {
+    if (busy || !capabilities.generation) return;
+    for (const table of doc.tables.filter(matches))
+      if (!table.draft) checked.add(table.name);
+    send("edit", { doc, selection: [...checked], version });
+  });
+  $("clear-selection").addEventListener("click", () => {
+    if (busy || !capabilities.generation) return;
+    checked.clear();
+    send("edit", { doc, selection: [], version });
+  });
   function scale(delta) {
     zoom = Math.max(0.05, Math.min(1.5, zoom + delta));
     $("surface").style.transform = `scale(${zoom})`;
     $("zoom-level").textContent = Math.round(zoom * 100) + "%";
   }
   $("fit").addEventListener("click", () => {
-    if (!doc.tables.length) return;
-    const right = Math.max(...doc.tables.map((t) => t.position.x + 245));
+    const visible = visibleTables();
+    if (!visible.length) return;
+    const left = Math.min(...visible.map((t) => t.position.x));
+    const top = Math.min(...visible.map((t) => t.position.y));
+    const right = Math.max(...visible.map((t) => t.position.x + 245));
     const bottom = Math.max(
-      ...doc.tables.map(
+      ...visible.map(
         (t) => t.position.y + 50 + Math.max(1, t.columns.length) * 34,
       ),
     );
     zoom = Math.min(
       1,
-      ($("viewport").clientWidth - 30) / right,
-      ($("viewport").clientHeight - 30) / bottom,
+      ($("viewport").clientWidth - 30) / (right - left + 30),
+      ($("viewport").clientHeight - 30) / (bottom - top + 30),
     );
     scale(0);
-    $("viewport").scrollTo(0, 0);
+    $("surface").style.width =
+      Math.max(
+        parseFloat($("surface").style.width),
+        right + $("viewport").clientWidth / zoom,
+      ) + "px";
+    $("surface").style.height =
+      Math.max(
+        parseFloat($("surface").style.height),
+        bottom + $("viewport").clientHeight / zoom,
+      ) + "px";
+    $("viewport").scrollTo(
+      Math.max(0, left * zoom - 15),
+      Math.max(0, top * zoom - 15),
+    );
   });
   $("zoom-in").addEventListener("click", () => scale(0.1));
   $("zoom-out").addEventListener("click", () => scale(-0.1));
   $("reset").addEventListener("click", () => {
     if (busy) return;
-    for (const table of doc.tables) delete table.position;
     zoom = 1;
     scale(0);
-    render();
-    remember();
-    send("edit", { doc, selection: [...checked], version });
+    change(() => {
+      const visible = visibleTables();
+      const shown = new Set(visible.map((table) => table.name));
+      const hidden = doc.tables.filter((table) => !shown.has(table.name));
+      const offset = hidden.length
+        ? Math.max(
+            ...hidden.map(
+              (table) =>
+                table.position.y + 50 + Math.max(1, table.columns.length) * 34,
+            ),
+          ) + 85
+        : 0;
+      for (const table of visible) delete table.position;
+      visible.forEach((table, index) => {
+        position(table, index, visible).y += offset;
+      });
+    });
   });
   window.addEventListener("message", (event) => {
     const message = event.data;
@@ -966,12 +1405,22 @@
         const nextVersion = message.version ?? version;
         if (nextVersion !== version) {
           codeFiles = [];
+          $("query-csv").disabled = true;
+          $("query-grid").querySelector("thead").replaceChildren();
+          $("query-grid").querySelector("tbody").replaceChildren();
+          $("query-sql").textContent = "";
+          $("query-note").textContent =
+            "Design version changed. Run the query again.";
           $("code-file").replaceChildren();
           $("code-file").disabled = true;
           $("code-output").textContent =
             "Design changed. Preview selected live tables again for current Rust output.";
         }
         doc = M.validate(message.doc);
+        diagrams = message.diagrams || diagrams;
+        activeDiagram = message.activeDiagram || activeDiagram;
+        if (!diagrams.some((diagram) => diagram.id === activeDiagram))
+          activeDiagram = "all";
         capabilities = message.capabilities || {
           label: "PostgreSQL",
           kind: "relational",
@@ -1002,6 +1451,43 @@
       } catch (error) {
         status(error.message, true);
       }
+    } else if (message.type === "comparison") {
+      if (message.version !== version) return;
+      comparison = { ...message.report, label: message.label };
+      comparisonSignature = signature(doc);
+      renderComparison();
+      showView("compare");
+    } else if (message.type === "query") {
+      if (message.version !== version) return;
+      const head = $("query-grid").querySelector("thead"),
+        body = $("query-grid").querySelector("tbody");
+      head.replaceChildren();
+      body.replaceChildren();
+      const row = document.createElement("tr");
+      for (const name of message.data.columns) row.append(text("th", name));
+      head.append(row);
+      for (const values of message.data.rows) {
+        const row = document.createElement("tr");
+        for (const value of values)
+          row.append(
+            text(
+              "td",
+              value == null ? "NULL" : value,
+              value == null ? "null" : "",
+            ),
+          );
+        body.append(row);
+      }
+      $("query-note").textContent =
+        `${message.data.rows.length} rows. ${message.data.note}`;
+      $("query-sql").textContent =
+        message.data.sql +
+        (message.data.parameters?.length
+          ? "\nParameters: " + JSON.stringify(message.data.parameters)
+          : "");
+      $("query-csv").disabled = false;
+      showView("query");
+      $("query-grid").scrollIntoView({ block: "nearest" });
     } else if (message.type === "data") {
       if (
         message.requestId !== sampleRequest ||
@@ -1068,9 +1554,11 @@
         $("history-list").append(row);
       }
       showView("history");
-    } else if (message.type === "status" || message.type === "error")
+    } else if (message.type === "status" || message.type === "error") {
       status(message.text, message.type === "error");
-    else if (message.type === "busy") setBusy(true);
+      if (message.type === "error" && activeView === "query")
+        $("query-note").textContent = message.text;
+    } else if (message.type === "busy") setBusy(true);
     else if (message.type === "idle") {
       setBusy(false);
       if ($("status").textContent.startsWith("Working…")) status("Ready.");

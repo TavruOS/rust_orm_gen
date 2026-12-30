@@ -109,6 +109,12 @@ let container;
     const first = review();
     assert.equal(inspect(), null, "review does not create the schema");
     assert.equal(apply(first).status, "applied");
+    assert.deepEqual(
+      require("../src/schema-tools").compare(reopen().design, inspect())
+        .differences,
+      [],
+      "applied draft keys/references must match the actual PostgreSQL catalog",
+    );
     wrapper = D.afterApply(reopen(), inspect(), first.plan.tables);
     assert.equal(wrapper.pendingMigration, null);
     assert.deepEqual(wrapper.design.tables[0].position, { x: 173, y: 91 });

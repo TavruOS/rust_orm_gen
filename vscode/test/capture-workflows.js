@@ -32,15 +32,17 @@ const assets = {
 const shots = [];
 let browser, origin;
 async function snapshot(page, name, evidence) {
-  await page
-    .locator('#controls[aria-busy="false"]')
-    .waitFor({ timeout: 180000 });
+  if (await page.locator("#controls").count())
+    await page
+      .locator('#controls[aria-busy="false"]')
+      .waitFor({ timeout: 180000 });
   const visible = await page.locator("body").innerText();
   for (const secret of [
     "orm_fixture_only",
     "fixture_read_only",
     "fixture-vector-token",
     "fixture-cloud-token",
+    "fixture-only-password",
   ])
     assert.ok(
       !visible.includes(secret),
@@ -158,7 +160,7 @@ async function connect(view, profile) {
     h.panel.errors().join("\n"),
   );
 }
-async function providerCapture(id, doc, profile) {
+async function providerCapture(id, doc, profile, evidence) {
   const view = await editor(D.createDesign(doc.schema, false, id));
   try {
     await connect(view, profile);
@@ -176,11 +178,12 @@ async function providerCapture(id, doc, profile) {
     await snapshot(
       view.page,
       id,
-      ["pinecone", "milvus"].includes(id)
-        ? "Documented API contract example through real local HTTP; no hosted account or live Milvus server"
-        : "Live disposable " +
+      evidence ||
+        (["pinecone", "milvus"].includes(id)
+          ? "Documented API contract example through real local HTTP; no hosted account or live Milvus server"
+          : "Live disposable " +
             P.provider(id).label +
-            " fixture through the actual provider and extension-host logic",
+            " fixture through the actual provider and extension-host logic"),
     );
     await view.click("view-code");
     await view.page.locator("#include-crud").uncheck();
@@ -312,6 +315,7 @@ async function postgres() {
       "history",
       "generate",
       "sample",
+      "query",
     ])
       h.cli[command] = real;
     const evidence =
@@ -406,6 +410,110 @@ async function postgres() {
       .getByText("Add optional customer phone", { exact: false })
       .waitFor();
     await snapshot(page, "postgres-history", evidence);
+    await click("view-design");
+    await page.locator("#filter").fill("customers");
+    await page.locator("#diagram-add").click();
+    await page.locator("#prompt-value").fill("Customer module");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page
+      .locator("#diagram option")
+      .filter({ hasText: "Customer module" })
+      .waitFor({ state: "attached" });
+    await page.locator('#controls[aria-busy="false"]').waitFor();
+    await page.locator("#filter").fill("");
+    await click("fit");
+    assert.equal(
+      await page.locator(".table-card").count(),
+      1,
+      JSON.stringify({
+        diagrams: h.panel.read().diagrams,
+        active: h.panel.read().activeDiagram,
+        errors: h.panel.errors(),
+      }),
+    );
+    await snapshot(
+      page,
+      "multiple-diagrams",
+      evidence + "; saved named diagram with independent membership/layout",
+    );
+    await page.locator("#diagram").selectOption("all");
+    await page.locator('#controls[aria-busy="false"]').waitFor();
+    await click("view-query");
+    await page
+      .locator("#query-columns")
+      .selectOption(["customer_id", "name", "email"]);
+    await page.locator("#query-filter-column").selectOption("name");
+    await page.locator("#query-operator").selectOption("contains");
+    await page.locator("#query-value").fill("Demo");
+    await page.locator("#query-order").selectOption("customer_id");
+    await page.locator("#query-direction").selectOption("desc");
+    await page.locator("#query-limit").fill("5");
+    await click("query-run");
+    assert.equal(await page.locator("#query-grid tbody tr").count(), 5);
+    await snapshot(
+      page,
+      "query-builder",
+      evidence + "; actual parameterized SELECT, sorted/filtered real rows",
+    );
+    h.saveUris.push(h.uri(path.join(h.root, "query-results.csv")));
+    await click("query-csv");
+    assert.ok(
+      (
+        await fs.readFile(path.join(h.root, "query-results.csv"), "utf8")
+      ).includes("Demo customer 15"),
+    );
+    await click("view-design");
+    await add("review_example");
+    await click("view-compare");
+    await click("compare-live");
+    assert.ok(
+      (await page.locator("#compare-results").innerText()).includes(
+        "review_example",
+      ),
+    );
+    await page
+      .locator("#compare-results details")
+      .first()
+      .evaluate((node) => {
+        node.open = true;
+      });
+    await snapshot(
+      page,
+      "schema-comparison",
+      evidence +
+        "; desired draft compared with fresh live catalog, no DDL applied",
+    );
+    h.saveUris.push(h.uri(path.join(h.root, "comparison.md")));
+    await click("compare-export");
+    await click("undo");
+    assert.ok(
+      !h.panel
+        .read()
+        .design.tables[0].columns.some(
+          (column) => column.name === "review_example",
+        ),
+    );
+    const documentation = path.join(h.root, "schema.html");
+    h.saveUris.push(h.uri(documentation));
+    await click("export-html");
+    const exported = await fs.readFile(documentation, "utf8");
+    assert.ok(!exported.includes("demo15@example.com"));
+    const htmlPage = await browser.newPage({
+      viewport: { width: 1660, height: 1080 },
+    });
+    try {
+      await htmlPage.goto(
+        require("node:url").pathToFileURL(documentation).href,
+      );
+      await snapshot(
+        htmlPage,
+        "schema-documentation",
+        "Actual offline HTML export with compact SVG diagrams and metadata definitions; no row values exported",
+      );
+    } finally {
+      await htmlPage.close();
+    }
+
     await click("view-code");
     await click("preview-code");
     await page.locator("#code-file").selectOption("customers.rs");
@@ -500,6 +608,37 @@ async function postgres() {
       evidence +
         "; external additive DDL deliberately demonstrates stale-baseline rejection",
     );
+    sql(
+      "CREATE SCHEMA navigation_demo; CREATE TABLE navigation_demo.accounts(id bigint PRIMARY KEY);" +
+        Array.from(
+          { length: 180 },
+          (_, i) =>
+            `CREATE TABLE navigation_demo.event_${i}(id bigint PRIMARY KEY, account_id bigint REFERENCES navigation_demo.accounts(id), note text);`,
+        ).join("") +
+        "INSERT INTO navigation_demo.accounts VALUES (1); INSERT INTO navigation_demo.event_117 VALUES (117,1,'Navigation example');",
+    );
+    const navigation = await editor(D.createDesign("navigation_demo", false));
+    try {
+      navigation.h.cli.inspect = real;
+      navigation.h.cli.sample = real;
+      await connect(navigation, { provider: "postgres", url });
+      await navigation.page.locator("#filter").fill("event_117");
+      await navigation.page
+        .getByRole("button", { name: "event_117", exact: true })
+        .click();
+      await navigation.page.locator("#diagram-scope").selectOption("related");
+      await navigation.click("reset");
+      await navigation.click("fit");
+      await navigation.page.locator("#data-grid tbody tr").waitFor();
+      assert.equal(await navigation.page.locator(".table-card").count(), 2);
+      await snapshot(
+        navigation.page,
+        "schema-navigation",
+        "Actual 181-table disposable PostgreSQL schema, filtered explorer and focused relationship neighborhood; hidden layout unchanged",
+      );
+    } finally {
+      await navigation.close();
+    }
   } finally {
     if (view) await view.close();
     if (container) docker(["rm", "-f", container]);
@@ -539,8 +678,20 @@ async function main() {
     await require("./providers-integration").main({
       onSnapshot: providerCapture,
     });
-    await require("./vector-integration").main({ onSnapshot: providerCapture });
-    assert.equal(shots.length, 30);
+    await require("./vector-integration").main({
+      onSnapshot: (id, doc, profile) =>
+        id === "milvus" ? undefined : providerCapture(id, doc, profile),
+    });
+    await require("./live-milvus").main({
+      onSnapshot: (id, doc, profile) =>
+        providerCapture(
+          id,
+          doc,
+          profile,
+          "Live disposable authenticated Milvus 3.0.8 container; actual metadata, record preview and generated Rust",
+        ),
+    });
+    assert.equal(shots.length, 35);
     const sourceHashes = {};
     for (const file of [
       "vscode/media/designer.html",
@@ -549,6 +700,9 @@ async function main() {
       "vscode/media/model.js",
       "vscode/src/extension.js",
       "vscode/src/design-document.js",
+      "vscode/src/schema-tools.js",
+      "vscode/src/query-builder.js",
+      "src/main.rs",
       "vscode/src/providers.js",
       "vscode/src/vector-providers.js",
       "src/models.rs",

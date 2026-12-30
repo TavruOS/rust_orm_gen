@@ -39,8 +39,13 @@
             id="filter"
             type="search"
             aria-label="Filter tables"
-            placeholder="Find a table…"
+            placeholder="Find a table or column…"
           />
+          <div class="selection-actions">
+            <button id="select-matches">Select matches</button>
+            <button id="clear-selection">Clear selection</button>
+          </div>
+          <p id="navigation-count" class="hint" role="status"></p>
           <div id="tables"></div>
           <button id="add-table" class="wide">＋ Add table</button>
           <div class="hint" id="explorer-hint">
@@ -60,23 +65,130 @@
               <p id="summary">Tables, keys, and relationships in one place.</p>
             </div>
             <div class="zoom">
+              <select id="diagram-scope" aria-label="Diagram scope">
+                <option value="matches">Search results</option>
+                <option value="related">Selected + relationships</option>
+              </select>
               <button id="zoom-out" aria-label="Zoom out">−</button
               ><span id="zoom-level">100%</span
               ><button id="zoom-in" aria-label="Zoom in">＋</button
               ><button id="fit">Fit diagram</button
-              ><button id="reset">Auto layout</button>
+              ><button
+                id="reset"
+                title="Arrange visible tables; saved and undoable"
+              >
+                Auto layout
+              </button>
             </div>
+          </div>
+          <div class="diagram-actions">
+            <label for="diagram">Diagram</label
+            ><select id="diagram"></select>
+            <button id="diagram-add">Save visible as diagram</button
+            ><button id="diagram-rename">Rename</button
+            ><button id="diagram-remove">Remove diagram</button>
+            <button id="export-html">Export HTML</button
+            ><button id="export-md">Export Markdown</button>
           </div>
           <nav class="view-tabs" aria-label="Designer views">
             <button id="view-design">Design</button
             ><button id="view-changes">Changes</button
             ><button id="view-history">Migration history</button
-            ><button id="view-code">Rust preview</button><span></span
+            ><button id="view-code">Rust preview</button
+            ><button id="view-query">Query</button
+            ><button id="view-compare">Compare</button><span></span
             ><button id="undo" aria-label="Undo design edit">↶</button
             ><button id="redo" aria-label="Redo design edit">↷</button>
           </nav>
           <div id="workflow" class="workflow" role="status"></div>
           <p id="provider-capabilities" class="workflow" hidden></p>
+          <div id="query-view" class="details-view" hidden>
+            <h2>Read-only query builder</h2>
+            <p class="hint">
+              One live table, optional text filter and sort. Up to 100 rows and
+              20 columns; cells capped at 1,000 characters. Queries do not edit
+              records. Results and filters are not saved with the design.
+            </p>
+            <div class="query-fields">
+              <label>Table<select id="query-table"></select></label>
+              <label
+                >Columns (Ctrl/Cmd-click to select)<select
+                  id="query-columns"
+                  multiple
+                  size="5"
+                ></select
+              ></label>
+              <label
+                >Filter column<select id="query-filter-column">
+                  <option value="">No filter</option>
+                </select></label
+              >
+              <label
+                >Text comparison<select id="query-operator">
+                  <option value="equals">Equals</option>
+                  <option value="notEquals">Does not equal</option>
+                  <option value="contains">Contains</option>
+                  <option value="null">Is NULL</option>
+                  <option value="notNull">Is not NULL</option>
+                </select></label
+              >
+              <label>Value<input id="query-value" maxlength="1000" /></label>
+              <label
+                >Order by<select id="query-order">
+                  <option value="">Unspecified</option>
+                </select></label
+              >
+              <label
+                >Direction<select id="query-direction">
+                  <option value="asc">Ascending</option>
+                  <option value="desc">Descending</option>
+                </select></label
+              >
+              <label
+                >Row limit<input
+                  id="query-limit"
+                  type="number"
+                  min="1"
+                  max="100"
+                  value="25"
+              /></label>
+            </div>
+            <div class="code-actions">
+              <button id="query-run">Run SELECT</button
+              ><button id="query-csv" disabled>Export results CSV</button>
+            </div>
+            <p id="query-note" role="status">No query run.</p>
+            <pre id="query-sql" tabindex="0" aria-label="Executed SELECT"></pre>
+            <div class="data-scroll">
+              <table id="query-grid">
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div id="compare-view" class="details-view" hidden>
+            <h2>Schema comparison</h2>
+            <p class="hint">
+              Current design is the expected schema. Compare with a fresh
+              connected catalog or another saved design. This reports
+              differences only; no schema, draft or migration plan is changed.
+            </p>
+            <div class="code-actions">
+              <button id="compare-live">Compare with live database</button
+              ><button id="compare-file">Compare with saved design</button
+              ><button id="compare-export" disabled>
+                Export last comparison
+              </button>
+            </div>
+            <input
+              id="compare-filter"
+              type="search"
+              aria-label="Filter schema differences"
+              placeholder="Find a table, column or difference…"
+            />
+            <p id="compare-note" role="status">No comparison run.</p>
+            <div id="compare-results"></div>
+          </div>
           <div id="changes-view" class="details-view" hidden>
             <h2>Pending migration</h2>
             <p id="migration-state">
@@ -86,6 +198,14 @@
               Only additive changes are supported. Apply verifies the target and
               saved baseline; DDL can acquire table locks.
             </p>
+            <dl id="migration-summary" class="review-summary"></dl>
+            <input
+              id="operation-filter"
+              type="search"
+              aria-label="Filter migration operations"
+              placeholder="Find a table, column or SQL operation…"
+            />
+            <p id="operation-count" class="hint" role="status"></p>
             <div id="changes-list"></div>
           </div>
           <div id="history-view" class="details-view" hidden>

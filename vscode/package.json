@@ -89,6 +89,8 @@
     "test:postgres": "node test/migration-postgres.js",
     "test:providers": "node test/providers-integration.js",
     "test:vectors": "node test/vector-integration.js",
+    "test:milvus": "node test/live-milvus.js",
+    "test:hosted": "node test/hosted-qualification.js",
     "test:crud": "node test/crud-integration.js",
     "docs:screenshots": "node test/capture-workflows.js",
     "docs:check": "node test/check-docs.js"

@@ -1,4 +1,142 @@
 const { test, expect } = require("@playwright/test");
+test("large schemas search columns, focus relationships and select generation matches without changing tables", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const doc = window.OrmModel.example();
+    for (let i = 0; i < 180; i++)
+      doc.tables.push({
+        name: `archive_${i}`,
+        columns: [{ name: `reference_${i}`, dataType: "text", nullable: true }],
+      });
+    window.deliverDocument(doc, true);
+  });
+  await expect(page.locator(".table-card")).toHaveCount(182);
+  await page.locator("#filter").fill("reference_117");
+  await expect(page.locator(".table-card")).toHaveCount(1);
+  await expect(page.locator("#navigation-count")).toContainText(
+    "1 matches · 1 on diagram",
+  );
+  await page
+    .getByRole("button", { name: "Clear selection", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Select matches", exact: true })
+    .click();
+  expect(
+    await page.evaluate(
+      () =>
+        window.sent.filter((message) => message.type === "edit").at(-1)
+          .selection,
+    ),
+  ).toEqual(["archive_117"]);
+  await page.getByRole("button", { name: "archive_117", exact: true }).click();
+  await page.getByRole("button", { name: "Fit diagram", exact: true }).click();
+  const card = await page.locator('[data-table="archive_117"]').boundingBox();
+  const viewport = await page.locator("#viewport").boundingBox();
+  expect(card.y).toBeGreaterThanOrEqual(viewport.y);
+  expect(card.y + card.height).toBeLessThanOrEqual(
+    viewport.y + viewport.height,
+  );
+  await page.locator("#filter").press("Escape");
+  await page.getByRole("button", { name: "customers", exact: true }).click();
+  await page.locator("#diagram-scope").selectOption("related");
+  await expect(page.locator(".table-card")).toHaveCount(2);
+  await expect(page.locator("path.relation")).toHaveCount(1);
+  const hiddenPosition = await page.evaluate(() =>
+    structuredClone(
+      window.design.tables.find((table) => table.name === "archive_117")
+        .position,
+    ),
+  );
+  await page.getByRole("button", { name: "Auto layout", exact: true }).click();
+  await page.getByRole("button", { name: "Fit diagram", exact: true }).click();
+  const focused = await page.locator('[data-table="customers"]').boundingBox();
+  expect(focused.y).toBeLessThan(viewport.y + 30);
+  expect(
+    await page.evaluate(
+      () =>
+        window.design.tables.find((table) => table.name === "archive_117")
+          .position,
+    ),
+  ).toEqual(hiddenPosition);
+  expect(await page.evaluate(() => window.design.tables.length)).toBe(182);
+});
+
+test("migration review shows bound identity, before/after, locks and filtered exact SQL, and discards stale review", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const plan = {
+      id: "review_1",
+      description: "Add customer preference",
+      schema: "app",
+      checksum: "a".repeat(64),
+      target: {
+        database: "demo",
+        serverAddress: "127.0.0.1",
+        serverPort: 5432,
+      },
+      baseline: { tables: [{ name: "customers", columns: [] }] },
+      tables: [
+        {
+          name: "customers",
+          columns: [{ name: "preference", dataType: "text", nullable: true }],
+        },
+      ],
+      operations: [
+        {
+          kind: "addColumn",
+          table: "customers",
+          column: "preference",
+          sql: 'ALTER TABLE "app"."customers" ADD COLUMN "preference" text;',
+        },
+        {
+          kind: "createTable",
+          table: "events",
+          sql: 'CREATE TABLE "app"."events" (id bigint);',
+        },
+      ],
+    };
+    window.postMessage({ type: "plan", plan }, "*");
+  });
+  await expect(page.locator("#migration-summary")).toContainText(
+    "127.0.0.1:5432",
+  );
+  await expect(page.locator("#migration-summary")).toContainText(
+    "a".repeat(64),
+  );
+  await expect(page.locator("#migration-summary")).toContainText(
+    "Preview only",
+  );
+  await expect(page.locator("#operation-count")).toContainText(
+    "2 of 2 operations · 2 affected tables",
+  );
+  await page.locator("#operation-filter").fill("preference");
+  await expect(page.locator("#changes-list .operation-row")).toHaveCount(1);
+  await expect(page.locator("#changes-list")).toContainText(
+    "Before: absent → After: text · nullable",
+  );
+  await expect(page.locator("#changes-list")).toContainText(
+    "may block concurrent work",
+  );
+  await expect(page.locator("#changes-list code")).toHaveText(
+    'ALTER TABLE "app"."customers" ADD COLUMN "preference" text;',
+  );
+  await page.evaluate(() => {
+    const doc = structuredClone(window.design);
+    doc.tables[0].columns.push({
+      name: "new_draft",
+      dataType: "text",
+      nullable: true,
+      draft: true,
+    });
+    window.deliverDocument(doc, true);
+  });
+  await expect(page.locator("#migration-summary")).toBeEmpty();
+  await expect(page.locator("#operation-filter")).toBeHidden();
+  await expect(page.locator("#changes-list code")).toHaveCount(0);
+});
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     let state;
@@ -686,4 +824,142 @@ test("bottom data grid renders bounded rows as text, distinguishes NULL and igno
     next,
   );
   await expect(page.locator("#data-note")).toHaveText("Read permission denied");
+});
+
+test("diagrams retain independent layouts and membership without changing generation", async ({
+  page,
+}) => {
+  const before = await page.evaluate(() =>
+    structuredClone(window.design.tables[0].position),
+  );
+  await page.locator("#filter").fill("customers");
+  await page.locator("#diagram-add").click();
+  await page.locator("#prompt-value").fill("Billing");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.locator("#diagram option")).toHaveCount(2);
+  const id = await page.locator("#diagram").inputValue();
+  await page.locator("#filter").fill("");
+  await expect(page.locator(".table-card")).toHaveCount(1);
+  await page
+    .getByRole("button", { name: "Add orders to diagram", exact: true })
+    .click();
+  await expect(page.locator(".table-card")).toHaveCount(2);
+  await expect(page.locator("#controls")).toHaveAttribute("aria-busy", "false");
+  await page
+    .locator('[data-table="customers"] .card-title')
+    .press("ArrowRight");
+  await expect(page.locator("#controls")).toHaveAttribute("aria-busy", "false");
+  const moved = await page.evaluate(() =>
+    structuredClone(window.design.tables[0].position),
+  );
+  expect(moved.x).toBe(before.x + 20);
+  await page.locator("#diagram").selectOption("all");
+  expect(await page.evaluate(() => window.design.tables[0].position)).toEqual(
+    before,
+  );
+  await page.locator("#diagram").selectOption(id);
+  expect(await page.evaluate(() => window.design.tables[0].position)).toEqual(
+    moved,
+  );
+  expect(
+    await page.evaluate(
+      () => window.sent.filter((m) => m.type === "edit").at(-1).selection,
+    ),
+  ).toEqual([]);
+});
+test("query form sends structured input and safely renders transient results", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const doc = window.OrmModel.example();
+    for (const table of doc.tables) {
+      delete table.draft;
+      for (const column of table.columns) delete column.draft;
+    }
+    window.deliverDocument(doc, true);
+  });
+  await page.locator("#view-query").click();
+  await page.locator("#query-columns").selectOption(["customer_id", "email"]);
+  await page.locator("#query-filter-column").selectOption("email");
+  await page.locator("#query-value").fill("' OR TRUE --");
+  await page.locator("#query-limit").fill("3");
+  await page.locator("#query-run").click();
+  expect(
+    await page.evaluate(
+      () =>
+        window.sent.findLast((m) => m.type === "query").request.filter.value,
+    ),
+  ).toBe("' OR TRUE --");
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        type: "query",
+        version: 2,
+        data: {
+          columns: ["customer_id", "email"],
+          rows: [
+            ["1", "<img src=x onerror=alert(1)>"],
+            ["2", null],
+          ],
+          sql: "SELECT … LIMIT 3",
+          note: "Bounded SELECT.",
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(page.locator("#query-grid tbody tr")).toHaveCount(2);
+  await expect(page.locator("#query-grid img")).toHaveCount(0);
+  await expect(page.locator("#query-csv")).toBeEnabled();
+  await page.evaluate(() => window.deliverDocument(window.design, true));
+  await expect(page.locator("#query-csv")).toBeDisabled();
+  await expect(page.locator("#query-grid tbody tr")).toHaveCount(0);
+});
+test("comparison safely filters differences and invalidates after schema edits", async ({
+  page,
+}) => {
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        type: "comparison",
+        version: 1,
+        label: "saved target",
+        report: {
+          source: "app",
+          target: "other",
+          differences: [
+            {
+              kind: "Column",
+              table: "customers",
+              name: "<script>bad</script>",
+              status: "Missing in target",
+              expected: { dataType: "text" },
+              actual: null,
+            },
+            {
+              kind: "Table",
+              table: "orders",
+              name: "orders",
+              status: "Extra in target",
+              expected: null,
+              actual: [],
+            },
+          ],
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(page.locator("#compare-results details")).toHaveCount(2);
+  await page.locator("#compare-filter").fill("customers");
+  await expect(page.locator("#compare-results details")).toHaveCount(1);
+  await expect(page.locator("#compare-results script")).toHaveCount(0);
+  await expect(page.locator("#compare-export")).toBeEnabled();
+  await page.evaluate(() => {
+    const doc = structuredClone(window.design);
+    doc.tables.pop();
+    window.deliverDocument(doc, true);
+  });
+  await expect(page.locator("#compare-results details")).toHaveCount(0);
+  await expect(page.locator("#compare-export")).toBeDisabled();
 });

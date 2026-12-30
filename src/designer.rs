@@ -196,3 +196,127 @@ pub async fn sample(
         serde_json::json!({"columns":columns,"rows":rows,"note":format!("Up to 10 rows; {}. At most 100 columns; cells capped at 1,000 characters.",if order.is_empty(){"order is unspecified"}else{"primary-key order"})}),
     )
 }
+
+/// A generated SELECT request, never arbitrary SQL or a schema modification.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueryRequest {
+    pub schema: String,
+    pub table: String,
+    pub columns: Vec<String>,
+    pub limit: usize,
+    pub order_by: Option<String>,
+    #[serde(default)]
+    pub descending: bool,
+    pub filter: Option<QueryFilter>,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueryFilter {
+    pub column: String,
+    pub operator: String,
+    #[serde(default)]
+    pub value: String,
+}
+pub async fn query(
+    client: &mut Client,
+    request: QueryRequest,
+) -> Result<serde_json::Value, OrmError> {
+    let invalid = || OrmError::ParseError("Invalid bounded SELECT request".into());
+    if !(1..=100).contains(&request.limit)
+        || request.columns.is_empty()
+        || request.columns.len() > 20
+        || request
+            .columns
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != request.columns.len()
+    {
+        return Err(invalid());
+    }
+    let tx = client.build_transaction().read_only(true).start().await?;
+    tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='1s'")
+        .await?;
+    let snapshot = inspect_transaction(&tx, &request.schema)
+        .await?
+        .ok_or_else(invalid)?;
+    let table = snapshot
+        .tables
+        .iter()
+        .find(|table| table.name == request.table)
+        .ok_or_else(invalid)?;
+    let exists = |name: &str| table.columns.iter().any(|column| column.name == name);
+    if request.columns.iter().any(|name| !exists(name))
+        || request.order_by.as_ref().is_some_and(|name| !exists(name))
+    {
+        return Err(invalid());
+    }
+    let quote = crate::crud::quote_identifier;
+    let fields = request
+        .columns
+        .iter()
+        .map(|name| format!("left({}::text,1000)", quote(name)))
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut sql = format!(
+        "SELECT {fields} FROM {}.{}",
+        quote(&request.schema),
+        quote(&request.table)
+    );
+    let mut value = None;
+    if let Some(filter) = &request.filter {
+        if !exists(&filter.column) || filter.value.len() > 1000 || filter.value.contains('\0') {
+            return Err(invalid());
+        }
+        let field = quote(&filter.column);
+        let condition = match filter.operator.as_str() {
+            "null" => format!("{field} IS NULL"),
+            "notNull" => format!("{field} IS NOT NULL"),
+            "equals" | "notEquals" | "contains" => {
+                value = Some(filter.value.clone());
+                match filter.operator.as_str() {
+                    "contains" => format!("strpos({field}::text,$1)>0"),
+                    "equals" => format!("{field}::text=$1"),
+                    _ => format!("{field}::text<>$1"),
+                }
+            }
+            _ => return Err(invalid()),
+        };
+        sql.push_str(&format!(" WHERE {condition}"));
+    }
+    if let Some(order) = &request.order_by {
+        sql.push_str(&format!(
+            " ORDER BY {} {}",
+            quote(order),
+            if request.descending { "DESC" } else { "ASC" }
+        ));
+    }
+    sql.push_str(&format!(" LIMIT {}", request.limit));
+    let params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = value
+        .as_ref()
+        .map(|v| vec![v as &(dyn tokio_postgres::types::ToSql + Sync)])
+        .unwrap_or_default();
+    let rows = tx
+        .query(&sql, &params)
+        .await?
+        .iter()
+        .map(|row| {
+            (0..request.columns.len())
+                .map(|i| row.get::<_, Option<String>>(i))
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let result = serde_json::json!({"columns":request.columns,"rows":rows,"sql":sql,"parameters":value.into_iter().collect::<Vec<_>>(),"note":"Read-only SELECT; at most 100 rows, 20 columns and 1,000 characters per cell. Text filters use database text representation/collation; no order unless selected."});
+    if serde_json::to_vec(&result)
+        .map_err(|error| OrmError::ParseError(error.to_string()))?
+        .len()
+        > 1024 * 1024
+    {
+        return Err(OrmError::ParseError(
+            "Query results exceed 1 MiB; reduce columns or row limit".into(),
+        ));
+    }
+    tx.commit().await?;
+    Ok(result)
+}

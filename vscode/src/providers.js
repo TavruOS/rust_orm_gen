@@ -456,23 +456,34 @@ async function inspect(
     );
   }
 }
-async function sampleSql(doc, table, query) {
+async function sampleSql(doc, selection, query) {
+  const request = typeof selection === "string" ? null : selection;
+  const table = request ? request.table : selection;
+  const built = request ? require("./query-builder").parts(doc, request) : null;
   const selected = doc.tables.find((t) => t.name === table);
   if (!selected) throw Error("Selected table is missing or inaccessible.");
   const quote = (name) =>
     doc.dialect === "mariadb"
       ? "`" + name.replaceAll("`", "``") + "`"
       : '"' + name.replaceAll('"', '""') + '"';
-  const columns = selected.columns.slice(0, 100).map((c) => c.name);
+  const columns = request
+    ? request.columns
+    : selected.columns.slice(0, 100).map((c) => c.name);
   if (!columns.length)
     return { columns, rows: [], note: "No visible columns." };
   const key = doc.catalog.keys.find((k) => k.primary && k.table === table);
-  const order = key ? " ORDER BY " + key.columns.map(quote).join(",") : "";
+  const order = built
+    ? built.order
+    : key
+      ? " ORDER BY " + key.columns.map(quote).join(",")
+      : "";
+  const where = built?.where || "";
+  const count = built?.limit || 10;
   const fields = columns.map((name, i) => {
     const col = quote(name);
     const binary =
       /^(?:binary|varbinary|tinyblob|blob|mediumblob|longblob|bit)(?:\b|\()/i.test(
-        selected.columns[i].dataType,
+        selected.columns.find((column) => column.name === name).dataType,
       );
     const value =
       doc.dialect === "sqlite"
@@ -483,20 +494,32 @@ async function sampleSql(doc, table, query) {
     return `substr(${value},1,1000)`;
   });
   const from = quote(doc.schema) + "." + quote(table);
+  const sql =
+    doc.dialect === "mariadb"
+      ? `SELECT JSON_ARRAY(${fields.join(",")}) FROM ${from}${where}${order} LIMIT ${count}`
+      : `SELECT ${fields.map((field, i) => field + " AS " + quote("c" + i)).join(",")} FROM ${from}${where}${order} LIMIT ${count}`;
+  const result = await query(sql);
   const rows =
     doc.dialect === "mariadb"
-      ? await query(
-          `SELECT JSON_ARRAY(${fields.join(",")}) FROM ${from}${order} LIMIT 10`,
-        )
-      : (
-          await query(
-            `SELECT ${fields.map((field, i) => field + " AS " + quote("c" + i)).join(",")} FROM ${from}${order} LIMIT 10`,
-          )
-        ).map((row) => columns.map((_, i) => row["c" + i]));
+      ? result
+      : result.map((row) => columns.map((_, i) => row["c" + i]));
+  if (
+    request &&
+    Buffer.byteLength(JSON.stringify({ columns, rows })) > 1024 * 1024
+  )
+    throw Error("Query results exceed 1 MiB; reduce columns or row limit.");
   return {
     columns,
     rows,
-    note: `Up to 10 rows; ${key ? "primary-key order" : "order is unspecified"}. At most 100 columns; cells capped at 1,000 characters.`,
+    ...(request
+      ? {
+          sql,
+          parameters: [],
+        }
+      : {}),
+    note: request
+      ? `Read-only SELECT; up to ${count} rows, 20 columns and 1,000 characters per cell. ${request.orderBy ? "Selected column order." : "Order is unspecified."}`
+      : `Up to ${count} rows; ${key ? "primary-key order" : "order is unspecified"}. At most 100 columns; cells capped at 1,000 characters.`,
   };
 }
 async function sample(profile, schema, table, clients = {}, services = {}) {
@@ -514,6 +537,11 @@ module.exports = {
   provider,
   inspect,
   sample,
+  query: (profile, request, clients = {}, services = {}) => {
+    if (!["duckdb", "sqlite", "mariadb"].includes(profile.provider))
+      throw Error("SQL queries require a relational provider.");
+    return inspect(profile, request.schema, clients, services, request);
+  },
   documentFor,
   mariaQuery,
 };

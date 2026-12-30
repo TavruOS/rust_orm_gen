@@ -146,4 +146,4 @@ async fn list_articles(origin: &str, token: &str) -> db::__orm_http::CrudResult<
 }
 ```
 
-Read/write permissions for the designer and your application are separate decisions. Running generated writes can modify records and invoke provider-side embedding configuration or incur service charges. Test with disposable data and review the provider's operation contract before integrating write calls. Pinecone and Zilliz/Milvus examples currently have local HTTP-contract qualification; hosted-account/live-Milvus acceptance remains separate.
+Read/write permissions for the designer and your application are separate decisions. Running generated writes can modify records and invoke provider-side embedding configuration or incur service charges. Test with disposable data and review the provider's operation contract before integrating write calls. Milvus 3.0.8 has live generated-CRUD qualification for manual Int64 primary keys, dense FloatVector fields, nullable scalar fields and dynamic metadata. Other Milvus codecs/deployments and hosted Pinecone/Zilliz acceptance remain separate.

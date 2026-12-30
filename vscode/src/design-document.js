@@ -68,6 +68,52 @@ function validate(wrapper) {
   )
     throw Error("Unsupported design document or invalid project identity.");
   M.validate(wrapper.design);
+  wrapper.diagrams ??= [
+    { id: "all", name: "All objects", tables: [], positions: {} },
+  ];
+  wrapper.activeDiagram ??= "all";
+  if (
+    !Array.isArray(wrapper.diagrams) ||
+    !wrapper.diagrams.length ||
+    wrapper.diagrams.length > 30 ||
+    wrapper.diagrams[0]?.id !== "all"
+  )
+    throw Error("Invalid diagram collection.");
+  const ids = new Set();
+  for (const diagram of wrapper.diagrams) {
+    if (
+      !diagram ||
+      typeof diagram.id !== "string" ||
+      !/^[a-zA-Z0-9_-]{1,80}$/.test(diagram.id) ||
+      ids.has(diagram.id) ||
+      typeof diagram.name !== "string" ||
+      !diagram.name.trim() ||
+      diagram.name.length > 80 ||
+      !Array.isArray(diagram.tables) ||
+      diagram.tables.length > 200 ||
+      diagram.tables.some((name) => typeof name !== "string") ||
+      new Set(diagram.tables).size !== diagram.tables.length ||
+      !diagram.positions ||
+      typeof diagram.positions !== "object" ||
+      Array.isArray(diagram.positions) ||
+      Object.keys(diagram.positions).length > 200
+    )
+      throw Error("Invalid diagram definition.");
+    for (const point of Object.values(diagram.positions))
+      if (
+        !point ||
+        !Number.isFinite(point.x) ||
+        !Number.isFinite(point.y) ||
+        point.x < 0 ||
+        point.y < 0 ||
+        point.x > 1000000 ||
+        point.y > 1000000
+      )
+        throw Error("Invalid diagram position.");
+    ids.add(diagram.id);
+  }
+  if (!ids.has(wrapper.activeDiagram))
+    throw Error("Active diagram does not exist.");
   const engine = wrapper.provider || "postgres";
   if (engine !== (wrapper.design.dialect || "postgres"))
     throw Error("Design provider and catalog dialect differ.");

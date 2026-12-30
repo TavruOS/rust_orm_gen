@@ -9,6 +9,8 @@ Design PostgreSQL schemas, review and apply saved additive migrations, and previ
 Run **Rust ORM: Open User Guide** to open the bundled guides in VS Code's Markdown preview, including when offline.
 
 - [Install and save your first design](guides/getting-started.md): VSIX installation, provider selection, connections, Save/Undo and reopening.
+- [Organize, query, compare and export](guides/workbench.md): saved diagram groups, relational queries, schema reports and offline documentation.
+- [Navigate a large schema](guides/schema-navigation.md): search columns, focus direct relationships, fit visible objects and select generation subsets.
 - [PostgreSQL: design, migrate and generate Rust](guides/postgres-workflow.md): draft editing, exact SQL review, saved plans, confirmed Apply, history, source preview, generation/check/force.
 - [DuckDB, MariaDB and SQLite](guides/relational-explorers.md): official client setup and read-only relational exploration.
 - [Read records and generate provider CRUD](guides/crud-and-data-preview.md): the bottom data inspector, generated operations, driver setup and limits.
@@ -16,7 +18,9 @@ Run **Rust ORM: Open User Guide** to open the bundled guides in VS Code's Markdo
 - [ChromaDB, Pinecone, Qdrant, Weaviate and Zilliz/Milvus](guides/vector-explorers.md): connection scope, authentication and index/collection metadata.
 - [Troubleshooting and migration recovery](guides/troubleshooting.md): TLS, permissions, drift, interrupted Apply and protected output.
 
-[Open the guide index](guides/index.md) for the complete workflow map and screenshot provenance. Captures run the extension host against demonstration databases or local API-contract fixtures, with native VS Code APIs simulated; native authentication/confirmation dialogs are described in the steps, not fabricated in the images. Pinecone and Zilliz/Milvus images use API-contract examples, not hosted-account validation.
+[Open the guide index](guides/index.md) for the complete workflow map and screenshot provenance. Captures run the extension host against demonstration databases or local API-contract fixtures, with native VS Code APIs simulated; native authentication/confirmation dialogs are described in the steps, not fabricated in the images. Pinecone images use API-contract examples; Milvus images use an authenticated disposable Milvus 3.0.8 server. Hosted Pinecone and Zilliz acceptance remains separate.
+
+Saved diagrams, query tools, schema comparison, documentation exports and the enhanced navigation/migration review below are development changes after 0.5.0. Use the matching development VSIX to test them.
 
 ## Install 0.5.0
 
@@ -46,7 +50,7 @@ DuckDB, MariaDB and SQLite require their official prebuilt client executable on 
 
 PostgreSQL migrations support new schemas/tables, keys/defaults on new tables, nullable columns without defaults on existing tables, and eligible single-column foreign keys. Existing objects remain read-only. Destructive alterations, imported renames/type changes, backfills, arbitrary SQL and down migrations are unavailable. Read the [migration walkthrough](guides/postgres-workflow.md) before Apply; additive DDL can acquire locks.
 
-Local adapter qualification includes DuckDB CLI 2.0.1, SQLite CLI 3.45.1, MariaDB client 10.11/server 11.4 with TLS trust/hostname tests, a Chroma v2 fixture reporting 1.0.0, Qdrant 1.21.0 and Weaviate 1.41.3. Pinecone API `2026-10` and Zilliz/Milvus REST v2 have local HTTP-contract checks; hosted accounts and a live Milvus server remain unverified. See the provider guides for limits and unsupported authentication modes.
+Local adapter qualification includes DuckDB CLI 2.0.1, SQLite CLI 3.45.1, MariaDB client 10.11/server 11.4 with TLS trust/hostname tests, a Chroma v2 fixture reporting 1.0.0, Qdrant 1.21.0 and Weaviate 1.41.3. Milvus 3.0.8 has authenticated live metadata/preview and generated-CRUD checks, including exact Int64 IDs, nullable fields and dynamic metadata. Pinecone API `2026-10` and Zilliz REST v2 have local HTTP-contract checks; hosted accounts remain unverified. See the provider guides for limits and unsupported authentication modes.
 
 ## Development and verification
 

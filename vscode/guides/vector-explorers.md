@@ -52,7 +52,7 @@ Reference: [Chroma API](https://api.trychroma.com/docs/).
 
 ![Typed Pinecone record model in Rust preview](images/workflows/models-pinecone.png)
 
-*Typed models use the declared record schema and keep schemaless properties as JSON; no record values are sampled. This preview uses API-contract example metadata, not hosted-account validation. See [models-only generation](typed-models.md) for steps and encoding/validation responsibilities.*
+*Typed models use the declared record schema and keep schemaless properties as JSON; no record values are sampled. This preview uses actual Milvus 3.0.8 metadata, not hosted-account validation. See [models-only generation](typed-models.md) for steps and encoding/validation responsibilities.*
 
 Catalog Refresh pins API `2026-10` and reads control-plane index metadata. The bottom inspector separately follows a validated Pinecone data-plane host, lists up to ten IDs in the chosen namespace, and fetches their records. Namespace defaults to `__default__`; it does not enumerate all namespaces. If the API reports incompatible indexes, the explorer stops with an explicit error rather than showing a silently partial project catalog. Missing dimensions or metrics remain undeclared; they are not guessed.
 
@@ -109,11 +109,11 @@ Reference: [Weaviate collection definitions](https://docs.weaviate.io/weaviate/c
 
 ![Zilliz and Milvus collection field and index definitions](images/workflows/milvus.png)
 
-*REST v2 API-contract example rendered in the current collection explorer. Hosted Zilliz and a live Milvus server are not validated by this screenshot.*
+*Actual field/index metadata and record preview from an authenticated disposable Milvus 3.0.8 container. This does not establish hosted Zilliz acceptance.*
 
 ![Typed Zilliz/Milvus record model in Rust preview](images/workflows/models-milvus.png)
 
-*Typed models use the declared record schema and keep schemaless properties as JSON; no record values are sampled. This preview uses API-contract example metadata, not hosted-account validation. See [models-only generation](typed-models.md) for steps and encoding/validation responsibilities.*
+*Typed models use the declared record schema and keep schemaless properties as JSON; no record values are sampled. This preview uses actual Milvus 3.0.8 metadata, not hosted-account validation. See [models-only generation](typed-models.md) for steps and encoding/validation responsibilities.*
 
 Collection-list and collection-describe operations use POST, but only inspect metadata. The inspector separately queries up to ten scalar records. The designer does not create collections/indexes, perform vector searches, insert or delete records. The chosen database is sent as `dbName`; a connection label alone cannot substitute for an existing database.
 
@@ -129,6 +129,6 @@ Use [provider CRUD and the data inspector](crud-and-data-preview.md) for operati
 
 Vector inspection is bounded to 200 objects and 10,000 displayed properties, a shared 30-second deadline, up to four simultaneous describes, 4 MiB per response and 8 MiB total response data. Oversized or unsupported responses fail instead of silently producing a partial document. Individual long displayed property values are visibly shortened.
 
-Local tests cover a Chroma v2 fixture reporting version 1.0.0, Qdrant 1.21.0 and Weaviate 1.41.3. Pinecone API `2026-10` and Zilliz/Milvus REST v2 have documented API-contract tests over local HTTP; hosted accounts and a real Milvus server remain unverified. Credential permissions determine the visible catalog.
+Local tests cover a Chroma v2 fixture reporting version 1.0.0, Qdrant 1.21.0 and Weaviate 1.41.3. Authenticated Milvus 3.0.8 checks cover inspection, durable documents, exact Int64 previews and generated model/CRUD compilation and execution, including nullable/dynamic fields. Pinecone API `2026-10` and Zilliz REST v2 have local HTTP-contract tests; hosted accounts remain unverified. Credential permissions determine the visible catalog.
 
 [Troubleshooting connections and limits](troubleshooting.md)
