@@ -79,15 +79,19 @@ impl DbContext {
         }
         let mut outputs = BTreeMap::new();
         let mut modules = Vec::new();
+        let mut context_modules = Vec::new();
         for name in selected {
             let table = get_table_metadata(&client, &options.schema, &name).await?;
             let module = module_name(&name);
-            let (model, crud) = generate_table(&table)?;
+            let (model, mut crud) = generate_table(&table)?;
+            crud += &crate::application::generation::postgres_repository(&table)?;
+            context_modules.push(module.clone());
             for (filename, contents) in [
                 (format!("{module}.rs"), model),
                 (format!("{module}_crud.rs"), crud),
             ] {
                 if filename == "mod.rs"
+                    || filename == "__orm_db.rs"
                     || outputs
                         .insert(filename, format!("{MARKER}{contents}"))
                         .is_some()
@@ -99,7 +103,21 @@ impl DbContext {
             }
             modules.push(format!("pub mod {module};\npub mod {module}_crud;\n"));
         }
-        outputs.insert("mod.rs".into(), format!("{MARKER}{}", modules.join("")));
+        outputs.insert(
+            "__orm_db.rs".into(),
+            format!(
+                "{MARKER}{}",
+                crate::application::generation::postgres_support()
+            ),
+        );
+        outputs.insert(
+            "mod.rs".into(),
+            format!(
+                "{MARKER}{}{}",
+                modules.join(""),
+                crate::application::generation::postgres_index(&context_modules)
+            ),
+        );
         write_outputs(output_dir, &outputs, options.force, options.check)
     }
 }

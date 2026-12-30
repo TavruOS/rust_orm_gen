@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a self-contained relational application context with typed table access, named row mapping, parameterized SQL, bounded streaming/batches, explicit transactions, cancellation and deadlines; retain standalone CRUD APIs.
+- Exercise generated contexts against disposable PostgreSQL, SQLite, MariaDB and DuckDB databases, including joins, rollback, missing rows and cancellation.
+
 - Follow VS Code light, dark and high-contrast themes; retain keyboard focus through diagram edits and provide accessible controls and relationship navigation.
 - Cancel metadata reads, queries, record previews, Rust previews and native Cargo checks. Protect migration application and managed file writes once they begin.
 - Guide Rust generation through provider dependencies, exact module setup and explicitly confirmed native Cargo tasks with compiler output.

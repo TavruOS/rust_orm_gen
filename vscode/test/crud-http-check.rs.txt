@@ -53,6 +53,165 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             );
             assert_eq!(delete(&mut c, &key).await?, 1);
             assert!(get(&mut c, &key).await?.is_none());
+            {
+                use mariadb::{items::Items, AppContext, DbError, DbResult, FromRow};
+                use sqlx::Row;
+                struct Projection {
+                    n: i64,
+                }
+                impl FromRow for Projection {
+                    fn from_row(row: &sqlx::mysql::MySqlRow) -> DbResult<Self> {
+                        Ok(Self {
+                            n: row.try_get("n").map_err(DbError::database)?,
+                        })
+                    }
+                }
+                let mut transaction = c.begin().await?;
+                {
+                    let mut context = AppContext::new(&mut transaction);
+                    assert_eq!(
+                        context
+                            .table_items()
+                            .create_many(&[
+                                NewItems {
+                                    tenant: 1,
+                                    id: 1,
+                                    note: None
+                                },
+                                NewItems {
+                                    tenant: 1,
+                                    id: 2,
+                                    note: Some("bound ' value".into())
+                                }
+                            ])
+                            .await?,
+                        2
+                    );
+                    assert!(context
+                        .table_items()
+                        .get(&ItemsKey { tenant: 1, id: 1 })
+                        .await?
+                        .is_some());
+                    let rows = context
+                        .query::<Items>(
+                            sqlx::query("SELECT note,name,id,tenant FROM items WHERE id=?")
+                                .bind(2_u64),
+                        )
+                        .await?;
+                    assert_eq!(rows[0].note.as_deref(), Some("bound ' value"));
+                    assert_eq!(context.query_one::<Projection>(sqlx::query("SELECT CAST(count(*) AS SIGNED) AS n FROM items a JOIN items b ON a.id=b.id")).await?.n,2);
+                    assert_eq!(
+                        context
+                            .execute_many(vec![
+                                sqlx::query("INSERT INTO items(tenant,id) VALUES(2,3)"),
+                                sqlx::query("INSERT INTO items(tenant,id) VALUES(2,4)")
+                            ])
+                            .await?,
+                        2
+                    );
+                    context.options.row_limit = 2;
+                    let mut seen = 0;
+                    assert!(matches!(
+                        context
+                            .query_each::<Items>(sqlx::query("SELECT * FROM items"), |_| {
+                                seen += 1;
+                                Ok(())
+                            })
+                            .await,
+                        Err(DbError::RowLimitExceeded)
+                    ));
+                    assert_eq!(seen, 2);
+                }
+                transaction.rollback().await?;
+                let mut context = AppContext::new(&mut c);
+                assert!(context.table_items().list(10, 0).await?.is_empty());
+                assert!(context
+                    .query_optional::<Items>(sqlx::query("SELECT * FROM items"))
+                    .await?
+                    .is_none());
+                assert!(matches!(
+                    context
+                        .query_one::<Items>(sqlx::query("SELECT * FROM items"))
+                        .await,
+                    Err(DbError::NotFound)
+                ));
+                let oversized = (0..1001)
+                    .map(|_| sqlx::query("INSERT INTO items(tenant,id) VALUES(9,9)"))
+                    .collect();
+                assert!(matches!(
+                    context.execute_many(oversized).await,
+                    Err(DbError::InvalidInput(_))
+                ));
+                context.options.cancellation.cancel();
+                assert!(matches!(
+                    context
+                        .table_items()
+                        .create(&NewItems {
+                            tenant: 9,
+                            id: 9,
+                            note: None
+                        })
+                        .await,
+                    Err(DbError::Cancelled)
+                ));
+                drop(context);
+                let mut transaction = c.begin().await?;
+                AppContext::new(&mut transaction)
+                    .table_items()
+                    .create(&NewItems {
+                        tenant: 7,
+                        id: 7,
+                        note: None,
+                    })
+                    .await?;
+                transaction.commit().await?;
+                let mut transaction = c.begin().await?;
+                assert!(AppContext::new(&mut transaction)
+                    .execute_many(vec![
+                        sqlx::query("INSERT INTO items(tenant,id) VALUES(8,8)"),
+                        sqlx::query("INSERT INTO items(tenant,id) VALUES(8,8)")
+                    ])
+                    .await
+                    .is_err());
+                transaction.rollback().await?;
+                assert_eq!(
+                    AppContext::new(&mut c)
+                        .table_items()
+                        .list(10, 0)
+                        .await?
+                        .len(),
+                    1
+                );
+                let mut deadline_connection = sqlx::MySqlConnection::connect(url).await?;
+                let mut context = AppContext::new(&mut deadline_connection);
+                context.options.timeout = std::time::Duration::from_millis(5);
+                assert!(matches!(
+                    context
+                        .query_one::<Projection>(sqlx::query(
+                            "SELECT CAST(SLEEP(0.08) AS SIGNED) AS n"
+                        ))
+                        .await,
+                    Err(DbError::TimedOut)
+                ));
+                drop(context);
+                drop(deadline_connection);
+                let mut cancelled_connection = sqlx::MySqlConnection::connect(url).await?;
+                let mut context = AppContext::new(&mut cancelled_connection);
+                let token = context.options.cancellation.clone();
+                let cancel = tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    token.cancel();
+                });
+                assert!(matches!(
+                    context
+                        .query_one::<Projection>(sqlx::query(
+                            "SELECT CAST(SLEEP(0.08) AS SIGNED) AS n"
+                        ))
+                        .await,
+                    Err(DbError::Cancelled)
+                ));
+                cancel.await?;
+            }
             sqlx::query("CREATE TABLE CrudResult(value_0 TINYINT,value_1 SMALLINT,value_2 INT,value_3 BIGINT,value_4 TINYINT UNSIGNED,value_5 SMALLINT UNSIGNED,value_6 INT UNSIGNED,value_7 BIGINT UNSIGNED,value_8 BOOLEAN,value_9 FLOAT,value_10 DOUBLE,value_11 BLOB,value_12 BIT(8),value_13 JSON,value_14 DATE,value_15 TIME(6),value_16 DATETIME,value_17 TIMESTAMP NULL,value_18 YEAR,value_19 DECIMAL(20,2))").execute(&mut c).await?;
             let input: mariadb::crud_result_crud::NewCrudResult = serde_json::from_value(
                 serde_json::json!({"value_8":true,"value_11":[0,128,255],"value_12":[128],"value_13":{"test":true},"value_14":"2026-12-29","value_15":"-100:00:00.123456","value_16":"2026-12-29T12:30:00","value_17":"2026-12-29T12:30:00","value_18":2026,"value_19":"123456789012345678.99"}),
@@ -118,17 +277,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 serde_json::json!({"id":"crud-test","embedding":[1.0,0.5,0.0],"document":"first","metadata":{"tag":"rust"}}),
             )?;
             create(&c, "default_tenant", "default_database", collection, &item).await?;
-            assert!(
-                get(
-                    &c,
-                    "default_tenant",
-                    "default_database",
-                    collection,
-                    &item.id
-                )
-                .await?
-                .is_some()
-            );
+            assert!(get(
+                &c,
+                "default_tenant",
+                "default_database",
+                collection,
+                &item.id
+            )
+            .await?
+            .is_some());
             item.document = Some("changed".into());
             update(&c, "default_tenant", "default_database", collection, &item).await?;
             assert_eq!(
@@ -158,17 +315,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 &item.id,
             )
             .await?;
-            assert!(
-                get(
-                    &c,
-                    "default_tenant",
-                    "default_database",
-                    collection,
-                    &item.id
-                )
-                .await?
-                .is_none()
-            );
+            assert!(get(
+                &c,
+                "default_tenant",
+                "default_database",
+                collection,
+                &item.id
+            )
+            .await?
+            .is_none());
         }
         "pinecone" => {
             use pinecone::items_crud::*;

@@ -123,7 +123,8 @@ Add these dependencies to the application's `Cargo.toml`, retaining only codecs 
 
 ```toml
 [dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+futures-util = "0.3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tokio-postgres = { version = "0.7.18", features = ["with-chrono-0_4", "with-uuid-1", "with-serde_json-1"] }
 serde = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", features = ["serde"] }
@@ -134,7 +135,7 @@ rust_decimal = { version = "1", features = ["db-tokio-postgres", "serde"] }
 
 The PostgreSQL driver features enable date/time, UUID and JSON codecs. `rust_decimal` supplies the NUMERIC codec for supported bounded precision. Nullable columns use `Option<T>`; supported one-dimensional arrays use `Vec<Option<T>>` to preserve nullable elements. The preview reports unsupported codecs or precision before output is written.
 
-No `rust_orm_gen` runtime dependency is required. Generated functions such as those in `db::customers_crud` accept a configured `tokio_postgres::Client`. Your application owns the connection, connection-task lifecycle, TLS configuration, pooling and transaction policy. The designer's connection and SecretStorage profile are not transferred to the generated application.
+No `rust_orm_gen` runtime dependency is required. Generated functions such as those in `db::customers_crud` accept a configured `tokio_postgres::Client` or transaction. The generated [application context](application-context.md) adds typed table access, custom SQL projections, bounded streaming/batches and operation cancellation. Your application owns the connection, connection-task lifecycle, TLS configuration, pooling and transaction policy. The designer's connection and SecretStorage profile are not transferred to the generated application.
 
 For a remote application connection, configure certificate and hostname verification with a PostgreSQL TLS adapter. If you choose the native-TLS adapter used by the generator, add these entries under `[dependencies]`:
 

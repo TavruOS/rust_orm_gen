@@ -10,6 +10,7 @@ homepage = "https://tavruos.github.io/rust_orm_gen/"
 readme = "Readme.md"
 
 [dependencies]
+futures-util = "0.3"
 tokio = { version = "1", features = ["full"] }
 tokio-postgres = { version = "0.7.18", features = ["with-chrono-0_4", "with-uuid-1", "with-serde_json-1"] }
 dotenv = "0.15"

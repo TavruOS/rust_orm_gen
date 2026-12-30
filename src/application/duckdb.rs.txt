@@ -1,0 +1,188 @@
+#[derive(Clone, Debug, Default)]
+pub struct Cancellation(std::sync::Arc<std::sync::atomic::AtomicBool>);
+impl Cancellation {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn cancel(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+#[derive(Clone, Debug)]
+pub struct QueryOptions {
+    pub row_limit: usize,
+    pub timeout: std::time::Duration,
+    pub cancellation: Cancellation,
+}
+impl Default for QueryOptions {
+    fn default() -> Self {
+        Self {
+            row_limit: 1000,
+            timeout: std::time::Duration::from_secs(30),
+            cancellation: Cancellation::new(),
+        }
+    }
+}
+impl QueryOptions {
+    pub(crate) fn run<T>(
+        &self,
+        client: &duckdb::Connection,
+        operation: impl FnOnce(std::time::Instant) -> DbResult<T>,
+    ) -> DbResult<T> {
+        if self.row_limit == 0 || self.timeout.is_zero() {
+            return Err(DbError::InvalidInput(
+                "row limit and timeout must be positive",
+            ));
+        }
+        if self.cancellation.is_cancelled() {
+            return Err(DbError::Cancelled);
+        }
+        let started = std::time::Instant::now();
+        let interrupt = client.interrupt_handle();
+        let reason = std::sync::atomic::AtomicU8::new(0);
+        std::thread::scope(|scope| {
+            let (stop, stopped) = std::sync::mpsc::channel::<()>();
+            let reason_ref = &reason;
+            let worker = scope.spawn(move || {
+                let start = started;
+                loop {
+                    let code = if self.cancellation.is_cancelled() {
+                        1
+                    } else if start.elapsed() >= self.timeout {
+                        2
+                    } else {
+                        0
+                    };
+                    if code != 0 {
+                        reason_ref.store(code, std::sync::atomic::Ordering::SeqCst);
+                        interrupt.interrupt();
+                        break;
+                    }
+                    match stopped.recv_timeout(
+                        std::time::Duration::from_millis(5)
+                            .min(self.timeout.saturating_sub(start.elapsed())),
+                    ) {
+                        Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    }
+                }
+            });
+            let result = operation(started);
+            drop(stop);
+            worker
+                .join()
+                .map_err(|_| DbError::InvalidInput("query interrupt worker failed"))?;
+            // Join before reusing the connection so an old deadline cannot interrupt the next query.
+            match reason.load(std::sync::atomic::Ordering::SeqCst) {
+                1 => Err(DbError::Cancelled),
+                2 => Err(DbError::TimedOut),
+                _ if self.cancellation.is_cancelled() => Err(DbError::Cancelled),
+                _ => {
+                    check_deadline(started, self.timeout)?;
+                    result
+                }
+            }
+        })
+    }
+}
+pub trait FromRow: Sized {
+    fn from_row(row: &duckdb::Row<'_>) -> DbResult<Self>;
+}
+pub struct AppContext<'a> {
+    client: &'a duckdb::Connection,
+    pub options: QueryOptions,
+}
+impl<'a> AppContext<'a> {
+    pub fn new(client: &'a duckdb::Connection) -> Self {
+        Self {
+            client,
+            options: QueryOptions::default(),
+        }
+    }
+    pub fn client(&self) -> &'a duckdb::Connection {
+        self.client
+    }
+    pub fn query<T: FromRow>(&self, sql: &str, params: &[&dyn duckdb::ToSql]) -> DbResult<Vec<T>> {
+        let mut result = Vec::new();
+        self.query_each(sql, params, |row| {
+            result.push(row);
+            Ok(())
+        })?;
+        Ok(result)
+    }
+    pub fn query_each<T: FromRow>(
+        &self,
+        sql: &str,
+        params: &[&dyn duckdb::ToSql],
+        mut visit: impl FnMut(T) -> DbResult<()>,
+    ) -> DbResult<()> {
+        self.options.run(self.client, |started| {
+            let mut statement = self.client.prepare(sql).map_err(DbError::database)?;
+            let mut rows = statement.query(params).map_err(DbError::database)?;
+            let mut count = 0;
+            while let Some(row) = rows.next().map_err(DbError::database)? {
+                if self.options.cancellation.is_cancelled() {
+                    return Err(DbError::Cancelled);
+                }
+                check_deadline(started, self.options.timeout)?;
+                if count == self.options.row_limit {
+                    return Err(DbError::RowLimitExceeded);
+                }
+                count += 1;
+                visit(T::from_row(row)?)?;
+            }
+            Ok(())
+        })
+    }
+    pub fn query_optional<T: FromRow>(
+        &self,
+        sql: &str,
+        params: &[&dyn duckdb::ToSql],
+    ) -> DbResult<Option<T>> {
+        self.options.run(self.client, |_| {
+            let mut statement = self.client.prepare(sql).map_err(DbError::database)?;
+            let mut rows = statement.query(params).map_err(DbError::database)?;
+            let first = rows
+                .next()
+                .map_err(DbError::database)?
+                .map(T::from_row)
+                .transpose()?;
+            if first.is_some() && rows.next().map_err(DbError::database)?.is_some() {
+                return Err(DbError::MultipleRows);
+            }
+            Ok(first)
+        })
+    }
+    pub fn query_one<T: FromRow>(&self, sql: &str, params: &[&dyn duckdb::ToSql]) -> DbResult<T> {
+        self.query_optional(sql, params)?.ok_or(DbError::NotFound)
+    }
+    pub fn execute(&self, sql: &str, params: &[&dyn duckdb::ToSql]) -> DbResult<u64> {
+        self.options.run(self.client, |_| {
+            self.client
+                .execute(sql, params)
+                .map(|count| count as u64)
+                .map_err(DbError::database)
+        })
+    }
+    pub fn execute_many(&self, sql: &str, batches: &[&[&dyn duckdb::ToSql]]) -> DbResult<u64> {
+        batch_size(batches.len())?;
+        self.options.run(self.client, |started| {
+            if batches.is_empty() {
+                return Ok(0);
+            }
+            let mut statement = self.client.prepare(sql).map_err(DbError::database)?;
+            let mut affected = 0;
+            for params in batches {
+                if self.options.cancellation.is_cancelled() {
+                    return Err(DbError::Cancelled);
+                }
+                check_deadline(started, self.options.timeout)?;
+                affected += statement.execute(*params).map_err(DbError::database)? as u64;
+            }
+            Ok(affected)
+        })
+    }
+}

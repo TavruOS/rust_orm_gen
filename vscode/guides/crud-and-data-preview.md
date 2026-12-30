@@ -75,7 +75,8 @@ Use the [model dependencies](typed-models.md#use-the-generated-modules), then ad
 ```toml
 # MariaDB: MySqlConnection; SQLite: SqliteConnection.
 sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "tls-native-tls", "mysql", "sqlite", "chrono", "rust_decimal", "json"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+futures-util = "0.3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 ```
 
 For DuckDB instead:
