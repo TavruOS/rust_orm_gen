@@ -18,13 +18,13 @@ Run **Rust ORM: Open User Guide** to open the bundled guides in VS Code's Markdo
 
 [Open the guide index](guides/index.md) for the complete workflow map and screenshot provenance. Captures run the extension host against demonstration databases or local API-contract fixtures, with native VS Code APIs simulated; native authentication/confirmation dialogs are described in the steps, not fabricated in the images. Pinecone and Zilliz/Milvus images use API-contract examples, not hosted-account validation.
 
-## Install the unpublished 0.5.0 preview
+## Install 0.5.0
 
-Install the **supplied platform-specific VSIX containing these guides** with **Extensions: Install from VSIX…**. Save current work before **Developer: Reload Window** when replacing a preview. Older CI artifacts may predate the current workflows. Version 0.5.0 has not been published to crates.io, GitHub Releases or the VS Code Marketplace.
+Download the matching platform-specific VSIX from the [0.5.0 GitHub release](https://github.com/TavruOS/rust_orm_gen/releases/tag/v0.5.0), then run **Extensions: Install from VSIX…**. Save current work before **Developer: Reload Window** when replacing an installed version.
 
 Each platform package includes the prebuilt CLI for PostgreSQL workflows and metadata-based model/CRUD generation. Rust, Cargo and a source checkout are unnecessary for using the VSIX. Leave **Rust ORM Designer: Cli Path** empty to use the bundled binary. Open a trusted local workspace and run **Rust ORM: Open Visual Designer**.
 
-Packages target Linux x64 (glibc 2.35+ and OpenSSL 3), Windows x64 and macOS Intel/Apple Silicon. VS Code 1.90+ is required. The current multi-provider preview has local Linux validation; other platforms need qualification. Browser-only workspaces and Alpine Linux are unsupported. With Remote SSH or containers, install the extension and required database clients on the workspace host. An explicit **Cli Path** override must point to a matching preview CLI; installing a standalone crates.io CLI does not update the extension.
+Packages target Linux x64 (glibc 2.35+ and OpenSSL 3), Windows x64 and macOS Intel/Apple Silicon. VS Code 1.90+ is required. Database integration tests run on Linux; native CLI packaging checks run on all four target platforms. Browser-only workspaces and Alpine Linux are unsupported. With Remote SSH or containers, install the extension and required database clients on the workspace host. An explicit **Cli Path** override must point to a matching 0.5.0 CLI; installing a standalone crates.io CLI does not update the extension.
 
 ## Database capabilities
 

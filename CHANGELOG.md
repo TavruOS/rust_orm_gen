@@ -2,7 +2,7 @@
 
 ## 0.5.0
 
-Unreleased; available as a local/CI preview.
+- Fix DuckDB catalog discovery when a schema contains views; base-table previews and generation remain available, and view-only schemas open with an empty table list.
 
 - Add optional provider CRUD generation with bound SQL values, composite keys, safe inserts and provider-native vector operations; compile and exercise generated clients against disposable database/API fixtures.
 - Add a bottom read-only data grid that automatically samples up to 10 rows or records from the selected live object, with bounded cells, safe rendering, transient results and stale-selection protection.

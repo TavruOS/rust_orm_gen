@@ -2,7 +2,7 @@
 
 Use Rust ORM Designer to design PostgreSQL additions, review and apply a saved migration, and generate plain Rust models and CRUD functions. Other supported databases provide catalog exploration, durable diagram layouts, read-only record previews and typed Rust models with optional provider CRUD.
 
-These guides describe the **unpublished 0.5.0 preview**. Use the supplied VSIX containing these guides; an older preview artifact may not contain the workflows described here.
+These guides describe **0.5.0**. Install the matching platform VSIX from the [GitHub release](https://github.com/TavruOS/rust_orm_gen/releases/tag/v0.5.0); it includes these guides and the prebuilt CLI.
 
 | Start here | What you will do |
 | --- | --- |

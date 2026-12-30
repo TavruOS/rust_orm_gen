@@ -4,14 +4,14 @@
 
 Generate readable Rust models and CRUD functions from an existing PostgreSQL database, with no additional ORM runtime dependency. Output uses `tokio-postgres`, Serde, and ordinary Rust codec crates. You own the generated source.
 
-[Project site](https://tavruos.github.io/rust_orm_gen/) · [Demo](examples/README.md) · [Development](DEVELOPMENT_SETUP.md) · [0.4 changes](CHANGELOG.md) · [Releasing](RELEASING.md)
+[Project site](https://tavruos.github.io/rust_orm_gen/) · [Demo](examples/README.md) · [Development](DEVELOPMENT_SETUP.md) · [Changes](CHANGELOG.md) · [Releasing](RELEASING.md)
 
 ## Generate code with one command
 
-Install the published **0.4.1** release from [crates.io](https://crates.io/crates/rust_orm_gen/0.4.1):
+Install the published **0.5.0** release from [crates.io](https://crates.io/crates/rust_orm_gen/0.5.0):
 
 ```sh
-cargo install rust_orm_gen --version 0.4.1 --locked
+cargo install rust_orm_gen --version 0.5.0 --locked
 export DATABASE_URL='postgres://user:password@localhost/mydb?sslmode=disable'
 rust_orm_gen generate --output src/db
 ```
@@ -29,11 +29,11 @@ System trust and hostname verification remain enabled. The default `sslmode=pref
 
 Run `rust_orm_gen --help` for all options. One schema is selected per run, defaulting to `public`; repeat `--table` to limit tables. Introspection requires schema usage and table SELECT permissions, and does not read application rows or modify the database.
 
-## VS Code visual designer (0.5.0 preview)
+## VS Code visual designer (0.5.0)
 
 The [VS Code extension](vscode/README.md) displays PostgreSQL tables, keys, and relationships on a draggable canvas. Create new tables, add columns and relationships, save durable VS Code design documents, review and apply safe additive migrations, preview exact Rust models and CRUD before writing, navigate keys and relationships, and generate Rust from selected live tables. Connection credentials stay in the extension host and can be remembered in VS Code secret storage. The extension also provides read-only DuckDB, MariaDB, SQLite, ChromaDB, Pinecone, Qdrant, Weaviate, and Zilliz/Milvus explorers; these connections support typed Rust models with optional provider CRUD and a read-only ten-record inspector. Schema migrations remain PostgreSQL-only. See the [CRUD and data-preview guide](vscode/guides/crud-and-data-preview.md) for operation semantics and dependencies, or the [typed-models guide](vscode/guides/typed-models.md) for mappings and models-only output. Saved PostgreSQL migration plans bind SQL and checksums to the database target; confirmed application, history, refresh, and recovery run inside VS Code. Existing objects remain read-only.
 
-Version 0.5.0 is an unpublished preview; no 0.5.0 GitHub release or Marketplace listing is available yet. Install the supplied matching platform VSIX containing the current guides; older preview artifacts may predate these features. Each platform package includes its prebuilt CLI, so Rust and a source checkout are not required. Start with the [illustrated workflow guides](vscode/guides/index.md), or run **Rust ORM: Open User Guide** in the installed extension. See the [extension overview](vscode/README.md) for capabilities and platform requirements.
+Download the matching platform VSIX from the [0.5.0 GitHub release](https://github.com/TavruOS/rust_orm_gen/releases/tag/v0.5.0) and run **Extensions: Install from VSIX…**. Each platform package includes its prebuilt CLI, so Rust and a source checkout are not required. Start with the [illustrated workflow guides](vscode/guides/index.md), or run **Rust ORM: Open User Guide** in the installed extension. See the [extension overview](vscode/README.md) for capabilities and platform requirements.
 
 For DuckDB, MariaDB, SQLite or the supported vector providers, use the [provider CRUD workflow](vscode/guides/crud-and-data-preview.md), or uncheck Include CRUD for the illustrated [models-only workflow](vscode/guides/typed-models.md). The bundled CLI also accepts a credential-free catalog request with `rust_orm_gen models --request FILE --preview` or `--output DIR`; add `--crud` to emit provider operations. Generation does not connect to those databases itself.
 

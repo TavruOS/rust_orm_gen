@@ -12,9 +12,9 @@ Start with the status message below the canvas and the displayed connection targ
 | New providers or Rust preview are absent | Save current work, install the supplied current VSIX, then **Developer: Reload Window** |
 | Workspace Trust is required | Review the workspace, trust it only if appropriate, then reopen the designer |
 | The bundled CLI is missing | Install the matching platform VSIX; leave **Cli Path** empty unless intentionally overriding it |
-| An override lacks `inspect`, `plan` or other commands | Remove the stale **Cli Path** override or point it at the matching preview CLI |
+| An override lacks `inspect`, `plan` or other commands | Remove the stale **Cli Path** override or point it at the matching 0.5.0 CLI |
 
-Installing a CLI from crates.io does not update the extension. An old CI artifact may not contain the latest preview workflows. See [installation](getting-started.md#install-the-matching-preview-package).
+Installing a CLI from crates.io does not update the extension. An old CI artifact may not contain the latest preview workflows. See [installation](getting-started.md#install-the-matching-platform-package).
 
 ## A database will not connect
 

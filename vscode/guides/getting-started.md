@@ -2,10 +2,10 @@
 
 [Guide index](index.md) · [Next: PostgreSQL workflow](postgres-workflow.md)
 
-## Install the matching preview package
+## Install the matching platform package
 
-1. Obtain the supplied, platform-specific **0.5.0 preview VSIX**. Use a package that contains these guides. Older CI artifacts may predate the current features. There is no published 0.5.0 Marketplace listing or GitHub release to install from.
-2. In VS Code, open the Command Palette and run **Extensions: Install from VSIX…**. Select the supplied file.
+1. Download the platform-specific **0.5.0 VSIX** from the [GitHub release](https://github.com/TavruOS/rust_orm_gen/releases/tag/v0.5.0). The package includes these guides and a prebuilt CLI.
+2. In VS Code, open the Command Palette and run **Extensions: Install from VSIX…**. Select the downloaded file.
 3. Save any work in the current designer. If replacing an installed preview, run **Developer: Reload Window** to load the replacement.
 4. Open a local workspace folder you trust. The extension requires Workspace Trust.
 5. Run **Rust ORM: Open Visual Designer**.
@@ -14,7 +14,7 @@ To read these guides offline from the installed extension, run **Rust ORM: Open 
 
 The platform package bundles the CLI for PostgreSQL workflows and metadata-based model/CRUD generation. Leave **Rust ORM Designer: Cli Path** empty to use it. You do not need Rust, Cargo or a source checkout to use the VSIX. Installing a standalone CLI does not install or update the VS Code extension.
 
-VS Code 1.90 or newer is required. Packages target Linux x64, Windows x64 and macOS Intel/Apple Silicon. The current multi-provider preview has local Linux validation; other platforms need qualification. Linux packages require glibc 2.35+ and OpenSSL 3; Alpine and browser-only workspaces are unsupported. With Remote SSH or a container workspace, install the matching extension and any required database client on the **workspace host**.
+VS Code 1.90 or newer is required. Packages target Linux x64, Windows x64 and macOS Intel/Apple Silicon. Database integration tests run on Linux; native CLI packaging checks run on all four target platforms. Linux packages require glibc 2.35+ and OpenSSL 3; Alpine and browser-only workspaces are unsupported. With Remote SSH or a container workspace, install the matching extension and any required database client on the **workspace host**.
 
 ## Create or open a document
 
