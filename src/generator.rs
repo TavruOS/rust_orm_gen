@@ -183,7 +183,7 @@ pub fn generate_table(
     let mut model = String::new();
     for (name, insert) in [(row.clone(), false), (format!("New{row}"), true)] {
         model.push_str(&format!(
-            "#[derive(Debug, serde::Serialize, serde::Deserialize)]\npub struct {name} {{\n"
+            "#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]\npub struct {name} {{\n"
         ));
         for c in &table.columns {
             if insert && (c.has_default || c.generated || c.identity) {

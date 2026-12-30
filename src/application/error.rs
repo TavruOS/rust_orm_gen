@@ -7,12 +7,25 @@ pub enum DbError {
     RowLimitExceeded,
     Cancelled,
     TimedOut,
+    ConcurrencyConflict {
+        table: &'static str,
+    },
+    ContextPoisoned,
+    SaveOutcomeUnknown(Box<DbError>),
+    RollbackFailed {
+        operation: Box<DbError>,
+        rollback: Box<DbError>,
+    },
     Database(Box<dyn std::error::Error + Send + Sync>),
 }
 impl std::fmt::Display for DbError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidInput(message) => f.write_str(message),
+            Self::ConcurrencyConflict { table } => write!(f, "concurrency conflict saving {table}; reload or resolve the pending changes"),
+            Self::ContextPoisoned => f.write_str("tracked context has an uncertain save outcome; discard it and its connection and reconcile writes"),
+            Self::SaveOutcomeUnknown(error) => write!(f, "save outcome is uncertain; discard context and connection before reconciling writes: {error}"),
+            Self::RollbackFailed { operation, rollback } => write!(f, "save failed ({operation}) and rollback failed ({rollback})"),
             Self::NotFound => f.write_str("query returned no row"),
             Self::MultipleRows => f.write_str("query returned more than one row"),
             Self::RowLimitExceeded => f.write_str("query exceeded its row limit"),
@@ -30,6 +43,8 @@ impl std::error::Error for DbError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Database(error) => Some(error.as_ref()),
+            Self::SaveOutcomeUnknown(error) => Some(error.as_ref()),
+            Self::RollbackFailed { rollback, .. } => Some(rollback.as_ref()),
             _ => None,
         }
     }

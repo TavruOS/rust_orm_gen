@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in PostgreSQL tracked contexts with owned entity handles, original snapshots, changed-column updates, generated-key acceptance after commit, transactional save_changes and xmin optimistic concurrency.
+- Preserve pending edits after confirmed rollback and poison contexts after uncertain or dropped saves; qualify conflicts, cancellation, lost connections and delayed commits in downstream generated applications.
+
 - Add a self-contained relational application context with typed table access, named row mapping, parameterized SQL, bounded streaming/batches, explicit transactions, cancellation and deadlines; retain standalone CRUD APIs.
 - Exercise generated contexts against disposable PostgreSQL, SQLite, MariaDB and DuckDB databases, including joins, rollback, missing rows and cancellation.
 

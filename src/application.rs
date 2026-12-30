@@ -3,6 +3,7 @@
 include!("application/error.rs");
 include!("application/async_options.rs");
 include!("application/postgres.rs");
+include!("application/tracked.rs");
 pub(crate) mod generation;
 
 #[cfg(test)]

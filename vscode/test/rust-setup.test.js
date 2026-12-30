@@ -73,3 +73,27 @@ test("relational CRUD setup includes application context and streaming requireme
     }).includes("futures-util"),
   );
 });
+
+test("tracked save guidance is PostgreSQL-only and explains conflicts and uncertain outcomes", () => {
+  const pg = guide({
+    provider: "postgres",
+    crud: true,
+    output: "/project/src/db",
+  });
+  for (const phrase of [
+    "TrackedContext",
+    "save_changes",
+    "original xmin",
+    "confirmed rollback",
+    "discard context and connection",
+    "reload explicitly discards",
+  ])
+    assert.ok(pg.includes(phrase), phrase);
+  for (const provider of ["sqlite", "mariadb", "duckdb", "qdrant"])
+    assert.ok(
+      !guide({ provider, crud: true, output: "/project/src/db" }).includes(
+        "TrackedContext",
+      ),
+      provider,
+    );
+});

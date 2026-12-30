@@ -820,6 +820,7 @@ async function main() {
       "src/application/error.rs",
       "src/application/async_options.rs",
       "src/application/postgres.rs",
+      "src/application/tracked.rs",
       "src/application/generation.rs",
       "src/application/sqlx.rs.txt",
       "src/application/duckdb.rs.txt",
