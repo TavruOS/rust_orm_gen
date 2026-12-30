@@ -182,6 +182,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     ));
     assert_eq!(delivered, 1);
     context.options = db::QueryOptions::default();
+    context.options.timeout = std::time::Duration::from_secs(1);
+    let mut delivered = 0;
+    assert!(matches!(
+        context
+            .query_each::<Projection>(
+                "SELECT n::bigint AS n,'value'::text AS label FROM generate_series(1,10) AS n(n)",
+                &[],
+                |_| {
+                    delivered += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(1100));
+                    Ok(())
+                }
+            )
+            .await,
+        Err(DbError::TimedOut)
+    ));
+    assert_eq!(delivered, 1, "no buffered callbacks after the deadline");
+    context.options = db::QueryOptions::default();
     let oversized: Vec<&[&(dyn tokio_postgres::types::ToSql + Sync)]> = vec![&[]; 1001];
     assert!(matches!(
         context

@@ -30,7 +30,7 @@ impl QueryOptions {
     pub(crate) fn run<T>(
         &self,
         client: &duckdb::Connection,
-        operation: impl FnOnce() -> DbResult<T>,
+        operation: impl FnOnce(std::time::Instant) -> DbResult<T>,
     ) -> DbResult<T> {
         if self.row_limit == 0 || self.timeout.is_zero() {
             return Err(DbError::InvalidInput(
@@ -40,13 +40,14 @@ impl QueryOptions {
         if self.cancellation.is_cancelled() {
             return Err(DbError::Cancelled);
         }
+        let started = std::time::Instant::now();
         let interrupt = client.interrupt_handle();
         let reason = std::sync::atomic::AtomicU8::new(0);
         std::thread::scope(|scope| {
             let (stop, stopped) = std::sync::mpsc::channel::<()>();
             let reason_ref = &reason;
             let worker = scope.spawn(move || {
-                let start = std::time::Instant::now();
+                let start = started;
                 loop {
                     let code = if self.cancellation.is_cancelled() {
                         1
@@ -69,7 +70,7 @@ impl QueryOptions {
                     }
                 }
             });
-            let result = operation();
+            let result = operation(started);
             drop(stop);
             worker
                 .join()
@@ -79,7 +80,10 @@ impl QueryOptions {
                 1 => Err(DbError::Cancelled),
                 2 => Err(DbError::TimedOut),
                 _ if self.cancellation.is_cancelled() => Err(DbError::Cancelled),
-                _ => result,
+                _ => {
+                    check_deadline(started, self.timeout)?;
+                    result
+                }
             }
         })
     }
@@ -115,7 +119,7 @@ impl<'a> AppContext<'a> {
         params: &[&dyn duckdb::ToSql],
         mut visit: impl FnMut(T) -> DbResult<()>,
     ) -> DbResult<()> {
-        self.options.run(self.client, || {
+        self.options.run(self.client, |started| {
             let mut statement = self.client.prepare(sql).map_err(DbError::database)?;
             let mut rows = statement.query(params).map_err(DbError::database)?;
             let mut count = 0;
@@ -123,6 +127,7 @@ impl<'a> AppContext<'a> {
                 if self.options.cancellation.is_cancelled() {
                     return Err(DbError::Cancelled);
                 }
+                check_deadline(started, self.options.timeout)?;
                 if count == self.options.row_limit {
                     return Err(DbError::RowLimitExceeded);
                 }
@@ -137,7 +142,7 @@ impl<'a> AppContext<'a> {
         sql: &str,
         params: &[&dyn duckdb::ToSql],
     ) -> DbResult<Option<T>> {
-        self.options.run(self.client, || {
+        self.options.run(self.client, |_| {
             let mut statement = self.client.prepare(sql).map_err(DbError::database)?;
             let mut rows = statement.query(params).map_err(DbError::database)?;
             let first = rows
@@ -155,7 +160,7 @@ impl<'a> AppContext<'a> {
         self.query_optional(sql, params)?.ok_or(DbError::NotFound)
     }
     pub fn execute(&self, sql: &str, params: &[&dyn duckdb::ToSql]) -> DbResult<u64> {
-        self.options.run(self.client, || {
+        self.options.run(self.client, |_| {
             self.client
                 .execute(sql, params)
                 .map(|count| count as u64)
@@ -164,7 +169,7 @@ impl<'a> AppContext<'a> {
     }
     pub fn execute_many(&self, sql: &str, batches: &[&[&dyn duckdb::ToSql]]) -> DbResult<u64> {
         batch_size(batches.len())?;
-        self.options.run(self.client, || {
+        self.options.run(self.client, |started| {
             if batches.is_empty() {
                 return Ok(0);
             }
@@ -174,6 +179,7 @@ impl<'a> AppContext<'a> {
                 if self.options.cancellation.is_cancelled() {
                     return Err(DbError::Cancelled);
                 }
+                check_deadline(started, self.options.timeout)?;
                 affected += statement.execute(*params).map_err(DbError::database)? as u64;
             }
             Ok(affected)

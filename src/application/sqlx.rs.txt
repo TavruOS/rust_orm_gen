@@ -37,10 +37,12 @@ impl<'a> AppContext<'a> {
         let client = &mut *self.client;
         options
             .run(async {
+                let started = std::time::Instant::now();
                 let mut rows = query.fetch(client);
                 let mut count = 0;
                 while let Some(row) = rows.try_next().await.map_err(DbError::database)? {
                     options.validate()?;
+                    check_deadline(started, options.timeout)?;
                     if count == limit {
                         return Err(DbError::RowLimitExceeded);
                     }
@@ -89,9 +91,11 @@ impl<'a> AppContext<'a> {
         let client = &mut *self.client;
         options
             .run(async {
+                let started = std::time::Instant::now();
                 let mut affected = 0;
                 for query in queries {
                     options.validate()?;
+                    check_deadline(started, options.timeout)?;
                     affected += query
                         .execute(&mut *client)
                         .await

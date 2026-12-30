@@ -53,11 +53,13 @@ impl QueryOptions {
         operation: impl std::future::Future<Output = DbResult<T>>,
     ) -> DbResult<T> {
         self.validate()?;
+        let started = std::time::Instant::now();
         tokio::select! {
             biased;
             _ = self.cancellation.cancelled() => Err(DbError::Cancelled),
             result = tokio::time::timeout(self.timeout, operation) => {
                 if self.cancellation.is_cancelled() { return Err(DbError::Cancelled); }
+                check_deadline(started, self.timeout)?;
                 result.map_err(|_| DbError::TimedOut)?
             }
         }

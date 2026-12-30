@@ -12,19 +12,19 @@ Use the [PostgreSQL dependency list](postgres-workflow.md#use-generated-files-in
 
 ## Typed table operations
 
-For the demo `customers` table, PostgreSQL emits:
+For the demo `customers` table after adding the nullable `phone` column, PostgreSQL emits:
 
 ```rust
 let context = db::AppContext::new(&client);
 let customer = context.table_customers().create(
-    &db::customers::NewCustomers { name: "Ada".into(), email: None },
+    &db::customers::NewCustomers { name: "Ada".into(), email: None, phone: None },
 ).await?;
 let key = db::customers_crud::CustomersKey { customer_id: customer.customer_id };
 let loaded = context.table_customers().get(&key).await?;
 let page = context.table_customers().list(10, 0).await?;
 ```
 
-Use the exact fields in your preview; later demo migrations may add fields. `get` returns `Option<Model>`; missing rows produce `None`. Lists take an explicit limit from 1 to 1,000 and nonnegative offset. Composite key structs contain every declared key column. Tables without keys omit keyed operations.
+Use the exact fields in your preview. `get` returns `Option<Model>`; missing rows produce `None`. Lists take an explicit limit from 1 to 1,000 and nonnegative offset. Composite key structs contain every declared key column. Tables without keys omit keyed operations.
 
 `create_many(&[new, ...])` inserts sequentially, with at most 1,000 inputs. PostgreSQL create/update return rows (update is optional when missing); SQLite, MariaDB and DuckDB return affected counts. Their insert/update/key types live in the table's `_crud` module. PostgreSQL insert types live in the model module. Delete returns an affected count. The [CRUD guide](crud-and-data-preview.md#relational-operation-semantics) describes defaults and writable fields.
 
@@ -34,7 +34,7 @@ PostgreSQL accepts SQL and a separate parameter slice:
 
 ```rust
 let rows = context.query::<db::customers::Customers>(
-    "SELECT email, customer_id, name FROM codegen_demo.customers WHERE name = $1",
+    "SELECT email, customer_id, name, phone FROM codegen_demo.customers WHERE name = $1",
     &[&"Ada"],
 ).await?;
 ```

@@ -40,6 +40,7 @@ impl<'a, C: tokio_postgres::GenericClient + Sync> AppContext<'a, C> {
         use futures_util::TryStreamExt;
         self.options
             .run(async {
+                let started = std::time::Instant::now();
                 let stream = self
                     .client
                     .query_raw(sql, params.iter().copied())
@@ -49,6 +50,7 @@ impl<'a, C: tokio_postgres::GenericClient + Sync> AppContext<'a, C> {
                 let mut count = 0;
                 while let Some(row) = rows.try_next().await.map_err(DbError::database)? {
                     self.options.validate()?;
+                    check_deadline(started, self.options.timeout)?;
                     if count == self.options.row_limit {
                         return Err(DbError::RowLimitExceeded);
                     }
@@ -116,10 +118,12 @@ impl<'a, C: tokio_postgres::GenericClient + Sync> AppContext<'a, C> {
                 if batches.is_empty() {
                     return Ok(0);
                 }
+                let started = std::time::Instant::now();
                 let statement = self.client.prepare(sql).await.map_err(DbError::database)?;
                 let mut affected = 0_u64;
                 for params in batches {
                     self.options.validate()?;
+                    check_deadline(started, self.options.timeout)?;
                     affected += self
                         .client
                         .execute(&statement, params)

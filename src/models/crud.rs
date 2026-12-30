@@ -333,7 +333,7 @@ fn relational_repository(provider: &str, table: &Table, keyed: bool, writable: b
     let mutable = if duck { "" } else { "mut " };
     let run = |body: &str| {
         if duck {
-            format!("self.context.options.run(self.context.client(), || {{ {body} }})")
+            format!("self.context.options.run(self.context.client(), |__orm_started| {{ {body} }})")
         } else {
             format!(
                 "let options=self.context.options.clone(); options.run(async {{ {body} }}).await"
@@ -381,7 +381,12 @@ impl<'ctx,'conn> __OrmRepository<'ctx,'conn> {{
         ));
         code += "}\n";
     }
-    code+=&format!("pub {async_kw}fn create_many(&{mutable}self,entities:&[New{input}])->__db::DbResult<u64>{{ __db::batch_size(entities.len())?; {} }}\n",run(&format!("let mut affected=0; for entity in entities {{ if self.context.options.cancellation.is_cancelled() {{ return Err(__db::DbError::Cancelled); }} affected+=create(self.context.client(),entity){await_kw}.map_err(__db::DbError::Database)?; }} Ok(affected)")));
+    let started = if duck {
+        "__orm_started"
+    } else {
+        "std::time::Instant::now()"
+    };
+    code+=&format!("pub {async_kw}fn create_many(&{mutable}self,entities:&[New{input}])->__db::DbResult<u64>{{ __db::batch_size(entities.len())?; {} }}\n",run(&format!("let started={started}; let mut affected=0; for entity in entities {{ if self.context.options.cancellation.is_cancelled() {{ return Err(__db::DbError::Cancelled); }} __db::check_deadline(started,self.context.options.timeout)?; affected+=create(self.context.client(),entity){await_kw}.map_err(__db::DbError::Database)?; }} Ok(affected)")));
     if keyed {
         code+=&format!("pub {async_kw}fn get(&{mutable}self,key:&{input}Key)->__db::DbResult<Option<{model}>> {{ {} }}\n",run(&format!("get(self.context.client(),key){await_kw}.map_err(__db::DbError::Database)")));
         code+=&format!("pub {async_kw}fn delete(&{mutable}self,key:&{input}Key)->__db::DbResult<u64> {{ {} }}\n",run(&format!("delete(self.context.client(),key){await_kw}.map_err(__db::DbError::Database)")));

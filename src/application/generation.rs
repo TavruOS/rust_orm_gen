@@ -35,7 +35,7 @@ impl<'ctx, 'conn, C: tokio_postgres::GenericClient + Sync> __OrmRepository<'ctx,
     }}
     pub async fn create_many(&self, entities: &[{new}]) -> __db::DbResult<Vec<{model}>> {{
         __db::batch_size(entities.len())?;
-        self.context.options.run(async {{ let mut rows=Vec::new(); for entity in entities {{ if self.context.options.cancellation.is_cancelled() {{ return Err(__db::DbError::Cancelled); }} rows.push(create_{function}(self.context.client(), entity).await.map_err(__db::DbError::database)?); }} Ok(rows) }}).await
+        self.context.options.run(async {{ let started=std::time::Instant::now(); let mut rows=Vec::new(); for entity in entities {{ if self.context.options.cancellation.is_cancelled() {{ return Err(__db::DbError::Cancelled); }} __db::check_deadline(started,self.context.options.timeout)?; rows.push(create_{function}(self.context.client(), entity).await.map_err(__db::DbError::database)?); }} Ok(rows) }}).await
     }}
     pub async fn list(&self, limit: i64, offset: i64) -> __db::DbResult<Vec<{model}>> {{
         if !(1..=1000).contains(&limit) || offset<0 || limit as u128 > self.context.options.row_limit as u128 {{ return Err(__db::DbError::InvalidInput("list limit must be 1..=1000 within the context row limit; offset must be nonnegative")); }}

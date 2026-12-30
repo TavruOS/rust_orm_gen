@@ -48,3 +48,14 @@ pub(crate) fn batch_size(size: usize) -> DbResult<()> {
         Ok(())
     }
 }
+
+pub(crate) fn check_deadline(
+    start: std::time::Instant,
+    timeout: std::time::Duration,
+) -> DbResult<()> {
+    if start.elapsed() >= timeout {
+        Err(DbError::TimedOut)
+    } else {
+        Ok(())
+    }
+}

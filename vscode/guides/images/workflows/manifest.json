@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "capturedAt": "2026-12-30T14:25:17.160Z",
+  "capturedAt": "2026-12-30T14:52:31.884Z",
   "rendering": "Actual current webview with real extension-host logic; native VS Code UI APIs simulated. No native auth/file/confirmation dialogs pictured.",
   "cliVersion": "rust_orm_gen 0.5.0",
   "sourceHashes": {
@@ -18,17 +18,17 @@
     "src/context.rs": "45d3c9c8e002ecfdccf1e84f65225d727296ecee2068de5dd572c15ac8b81859",
     "src/crud.rs": "299ee6f1f9e0a514346cc051f06cd475bed333b0d3d3d485ee558e3b28237ffd",
     "src/generator.rs": "4b90d00759248e241fe729f3969e694c66cceecf5b3acc7ee58e960ae05b91f2",
-    "src/application.rs": "2ea4619009d2bab9f48f30d8203adf34cc2afb0a2fe3c7c37e8e0c344bbc9614",
-    "src/application/error.rs": "c9c9497ca11f3b58e61ec21602a276a4fcaaa72fe6ef5db4b5778d9d6d251ce8",
-    "src/application/async_options.rs": "1283a455066178949b859569dca0571a3a985250fe9574a4f79587f4d6853b19",
-    "src/application/postgres.rs": "67e8dd01f37a8ccf9f6e0071d570e33bd72b8b3166b14e0f2ffbba34b6850180",
-    "src/application/generation.rs": "6ac2e59707ec88d63c094aca996801cb77b2ee7909e85aaec57f08dab0d946b2",
-    "src/application/sqlx.rs.txt": "365f78942844994ae0f001f96865d22b3a10c887bd83bb2df29fee7b7e1a033e",
-    "src/application/duckdb.rs.txt": "44b358965002d10d71f31a097370fb0ac78e6a40198ef55eed759b47ef05f065",
+    "src/application.rs": "a6418522cb25301c350e812159de5cf7212680628092346bc0ccde1ebc9b3059",
+    "src/application/error.rs": "b6afa1c3ca96102e74b21ebb4af6aadde6d93cad7482a743c991c54242f52cc6",
+    "src/application/async_options.rs": "536d70ab61ec9cc9637200ebf1225628e488ae2ab47a0823752ff7ac9560d9df",
+    "src/application/postgres.rs": "65ac4f52ff9e65a9e61c935d241486178c63384bf26cac7203a6e3b40f156f23",
+    "src/application/generation.rs": "688b4b44eb47ba3bc237ffbe3572d964892dac35c8069cd488ee88c4eead5a95",
+    "src/application/sqlx.rs.txt": "778146d7ff9893723741ab501105f5e234e712dafb3ef9a30a70323ecc3b881b",
+    "src/application/duckdb.rs.txt": "7afca87ed9881d147c4b50f07aee5c8ae38c035634e9d2c402f2c2b2c2cfc4fd",
     "vscode/src/providers.js": "fa9b499a6fcc192fa93ec9efba7c49052c4b112ba68c258050da1f0a794d20b2",
     "vscode/src/vector-providers.js": "9de9403d163787e3a8d7173ef1283f2e63192e614c7328eda7ce01d0d202d759",
     "src/models.rs": "6892059471d86abca0a916c9ecd698c06bf3beb7335e0b494d93788b7b91d8a2",
-    "src/models/crud.rs": "3d67cf062a36e6bd083b20efcfacbf39d67202d4c679b60b989c71f9107f3acc",
+    "src/models/crud.rs": "602eb0d9940cd83cd84be6b4b454d2052734fd09e5e9c0615f7dde1117442c76",
     "src/models/http.rs.txt": "fe05a74210d3014e45baa05937cd5e3e2af1ac18b4393e99c83413b1c274acaf",
     "src/designer.rs": "f2445ea563ccc8f23630a3a2afc7d5510083975e3bfe27eea1b53a79dc6bfb6d",
     "vscode/src/data-preview.js": "f1e4b01f38768935432f6454066ec812a6828ae19193ae5ac1a8ac315169073f"
@@ -37,62 +37,62 @@
     {
       "file": "start.png",
       "evidence": "Empty durable design in rendered webview; native VS Code API bridge simulated",
-      "sha256": "fd456b13f317c853ea0cad52cbd8caf7955c5880eaa986d765b2ba2252046665"
+      "sha256": "71c8c0aa4927f793c9ff65eae4596800c3748a1ebdac53a5c4266d513238ea95"
     },
     {
       "file": "data-postgres.png",
       "evidence": "Actual read-only CLI sample of 10 fictional customer rows from the disposable PostgreSQL fixture",
-      "sha256": "715c8cec1c842b3d1a67daf2dc708c516550a2bc1090381c994b318939036921"
+      "sha256": "f9d5c6d40af2a61bf0b620bcbc3a725bb7acd8a642aa03dea46e4bb1ea955a65"
     },
     {
       "file": "postgres-design.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture",
-      "sha256": "aa7acd0897b213320c5305a61c4fe58eb4bb82d310d6dea1c86ab67ed1178f88"
+      "sha256": "24a38ca1f80e321c7aab505b1f5ee80553ad6c98f414cf9415838790e7b11104"
     },
     {
       "file": "theme-light.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture; host theme tokens supplied to the actual webview; native theme settings UI is not pictured",
-      "sha256": "9bee7597d9d1d424a2cb9882862787c19178bf04083d34b99252fbf82038e296"
+      "sha256": "4c20ced1a21b81c882b63e14970c7b07c93213412cbb30e7b97ff8b92e6ceea3"
     },
     {
       "file": "theme-high-contrast.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture; host theme tokens supplied to the actual webview; native theme settings UI is not pictured",
-      "sha256": "f457d0ecc62a265ef98e9fcf03a67d68546743370b1f81c21614956bd9d15fa9"
+      "sha256": "afa96a3c41f1bf76c504387469aa5b8c7c9ce745503633693255fe61544f3b89"
     },
     {
       "file": "operation-cancel.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture; a controlled paused catalog read demonstrates the actual cancellation UI",
-      "sha256": "eb3d67290cb59c9887fa1d61e272319ac0ca6d2d8da18eadf42c7df4871017c1"
+      "sha256": "7b0a0a4b5393624c52258779eb96c478a16c52113cfc509c5c59b1c27f0f4832"
     },
     {
       "file": "postgres-changes.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture",
-      "sha256": "b55b48e37ac11aad4b253ef036d1135ea2bb5a1755066cda70eb5bf9b6e04c38"
+      "sha256": "f0a17cbca5cfb422e55af49db7cd00e49f1c8ae8c02b38c634b3a225af60e610"
     },
     {
       "file": "postgres-applied.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture",
-      "sha256": "37b75b9f73cde4a82fb0502588bc22913b2ae1c8d54ebe7f5e116efeb9362ca8"
+      "sha256": "24527f38f5db68e62d0cdeb5fc0d3fa02d555aa94b1094d318f6ac1462757d8e"
     },
     {
       "file": "postgres-history.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture",
-      "sha256": "849111ac7c8d34639a1677614c010b1e6949670e0dccb6611d60b2cc9d28241b"
+      "sha256": "41be6c502462b513f4becd38d3d710bd959dc34e7b57b6e88d7787ce5f652a71"
     },
     {
       "file": "multiple-diagrams.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture; saved named diagram with independent membership/layout",
-      "sha256": "147d60d396dce39b3615823c7d38864d7302034223682b4a9ae851739c0c280d"
+      "sha256": "ea5927d348e9ffa70de901d111c80ee19cac159011636d3897783df02cb47aa4"
     },
     {
       "file": "query-builder.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture; actual parameterized SELECT, sorted/filtered real rows",
-      "sha256": "9073d76f05972796995c58a3d3805233ea69407c6321d92caec40214ed475fbc"
+      "sha256": "f0dc23ca949fd542619dd55c5e5ce398094f7a95da368461d19b0286da66ee16"
     },
     {
       "file": "schema-comparison.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture; desired draft compared with fresh live catalog, no DDL applied",
-      "sha256": "8847ebb7b6f830789c8539b0b92d14da8b5a71cde529a5a9f2878502841b5180"
+      "sha256": "1eb34da2a3f7b77966d881d9cb27d7d3d5650282f43d942553021474f19b5081"
     },
     {
       "file": "schema-documentation.png",
@@ -102,137 +102,137 @@
     {
       "file": "postgres-rust.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture",
-      "sha256": "74b1cf73270fd80d105ec0cd2a8099a4411fbd46d67ffa06f6aac2c008dc6e96"
+      "sha256": "5f18e558961ba97a74591a1c1255eb14e80b56d837b13012e909d4811b3fc42f"
     },
     {
       "file": "application-context.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture; self-contained application context exports and typed repositories",
-      "sha256": "747049419a7623d2a8eeab01ea355c2bb93f61256fe6717aaa5cc2c618333591"
+      "sha256": "444d49925dbc8f51bc5ceab3bc55950fb4d52021c97a01178cbf540bdf16287b"
     },
     {
       "file": "rust-workflow.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture; actual successful Rust generation with setup and Cargo-check actions enabled",
-      "sha256": "8db99b7183c8cf24039b1a09931d3ff9cd2af2eb00850bac7b76080bedf5df86"
+      "sha256": "4595009772b6810f4e5199846de062b853df522386ea390167192348b177add7"
     },
     {
       "file": "postgres-generated.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture",
-      "sha256": "e3ca64fcdd5e87f70cdb740d70e6b44ac803f1afd935377f3b118ac32b3d1e1f"
+      "sha256": "0b5eb699d36ddbd38bb5238410808edc0b27b84c134388c682783d2e0b074f50"
     },
     {
       "file": "postgres-check.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture",
-      "sha256": "b5930ea95b2b51d20c51e045a0a9cbbecb1ee99566af936ee41025b8b2530a34"
+      "sha256": "2e067c80d17f19dd38ff02cbd49eaea35c35ae8d582adce85b14fdbef28d38da"
     },
     {
       "file": "postgres-protected.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture",
-      "sha256": "d524e35685e6e54aaed44fca5bfc4343dcd8e0aa2558e218448f43220cfc7771"
+      "sha256": "755e698be95795dfc07571768a693262a39f3c5f584b2cfdcfbc597bb44046d7"
     },
     {
       "file": "postgres-force.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture",
-      "sha256": "2cac35154ea22853b9065f0f7cb8ba89e10707371d9a67e3dbd5590cd4cc8904"
+      "sha256": "c4159d61ac1d80d9d411970164cee06e1425650e70658af3d6ab2fb606cd1250"
     },
     {
       "file": "postgres-recovery.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture; post-commit connection interruption intentionally simulated",
-      "sha256": "3aaa6b715485bab7017b968a7358622e9edef1c48a63ed80ed66d63d7650ed0d"
+      "sha256": "c0bfbfec3c83900d4924679ea2613924a95629bd70523372f50f6f262c2494d4"
     },
     {
       "file": "postgres-drift.png",
       "evidence": "Actual bundled Rust CLI and extension-host logic against a disposable PostgreSQL 17 fixture; external additive DDL deliberately demonstrates stale-baseline rejection",
-      "sha256": "8af2def4d36719aa3f85fa319b08538541ceb0b9ba90338410ab0467e124e981"
+      "sha256": "6f0c446e788545a5233149bc4c1f11fba5df16fea3c078f49575215eb1bb27d7"
     },
     {
       "file": "schema-navigation.png",
       "evidence": "Actual 181-table disposable PostgreSQL schema, filtered explorer and focused relationship neighborhood; hidden layout unchanged",
-      "sha256": "31a5d3b59b26c91a0c5a631740dd1f37ebd8bc88ae1d4a95161d83210c74e249"
+      "sha256": "41706024f6c0acd0ea929af5d67403bfdb304e015255868de3c013fca4c161c2"
     },
     {
       "file": "duckdb.png",
       "evidence": "Live disposable DuckDB fixture through the actual provider and extension-host logic",
-      "sha256": "b68b159ac7d35154d8b30fb5b224d64b6ab21b25cf92bcab2837e31030b64817"
+      "sha256": "8592f875692861342993f15d9883d5a73a7dbda214f7f3d26b10aff0ad546cb0"
     },
     {
       "file": "models-duckdb.png",
       "evidence": "Actual CLI models-only output from refreshed DuckDB fixture metadata; no clients or CRUD",
-      "sha256": "77854a297819ea220a2cc50d50ee073b19b82b472b95607a1b82ac93faa6cf51"
+      "sha256": "787c85274f6c467a94e94f9fd6b72f7292159f147bb74e4c80211f81c69ab02f"
     },
     {
       "file": "sqlite.png",
       "evidence": "Live disposable SQLite fixture through the actual provider and extension-host logic",
-      "sha256": "37f8cf4dc9b8e4048e158da6feb6a8c452d4f13f5e285c8c28eda13a9b57ef61"
+      "sha256": "cb6ace58acdc0462037c65b4f384558b572c55321039b71de58fc403a3659ced"
     },
     {
       "file": "models-sqlite.png",
       "evidence": "Actual CLI models-only output from refreshed SQLite fixture metadata; no clients or CRUD",
-      "sha256": "f87bf5fc64a3f78f694eed6544c2ff3e4a23768a61e2f975fa91b72ce1ed5396"
+      "sha256": "c7fe112b8e0cfe0bff91c97db2df2f3deaf30f07597885f49a6271f9bc4dbb6b"
     },
     {
       "file": "crud-sqlite.png",
       "evidence": "Actual generated SQLite SQLx CRUD from live composite-key metadata; no data writes executed by the designer",
-      "sha256": "20040e29c6de2dcee2a83e02a42857d09945bf8ad606540bdf11d8a7242a82a8"
+      "sha256": "2f7badb880377c6ac862e7e64c4bebadd0b92695a4a4237bc0d33a77a4d4c8cc"
     },
     {
       "file": "mariadb.png",
       "evidence": "Live disposable MariaDB fixture through the actual provider and extension-host logic",
-      "sha256": "b50421d85cf0583c6784ebae445a83e27a235dd95542b38970664fddc1d69f18"
+      "sha256": "7ff3daa8c8d5bd56d94378254375053fb673faf03f4665c2da67307188fb1eff"
     },
     {
       "file": "models-mariadb.png",
       "evidence": "Actual CLI models-only output from refreshed MariaDB fixture metadata; no clients or CRUD",
-      "sha256": "6150d3d3b9db4800ed2b6aaa782ac36713eb664bb530a707d5be2c37b073347a"
+      "sha256": "611d6a19b0a609feb1bba9f4327754b4f814e4a0a95f41629ab5d9bc2cfe8b89"
     },
     {
       "file": "chromadb.png",
       "evidence": "Live disposable ChromaDB fixture through the actual provider and extension-host logic",
-      "sha256": "c7405cca347ebba319a73cc09df5948923afc521c286759ae2d5cb63b822800e"
+      "sha256": "8da9983f3b3978bc124f78dbfebd7327659c5e14b31a6cbc2631b70622a508c7"
     },
     {
       "file": "models-chromadb.png",
       "evidence": "Actual CLI models-only output from refreshed ChromaDB fixture metadata; no clients or CRUD",
-      "sha256": "d8a3521ebfc3013cf63bc57c3e78f18a04c00168b81c1ebf3066ce96ae73f4cd"
+      "sha256": "725ca03c594fa96cebfad94b2e23f61b8e219fd86711ae8ec3b9ac9f7e243be2"
     },
     {
       "file": "pinecone.png",
       "evidence": "Documented API contract example through real local HTTP; no hosted account or live Milvus server",
-      "sha256": "832177e56098d7878b10e43d24cc60bda1455de93641d41ac7c47c1a6025c4fb"
+      "sha256": "1e4665a84b6b79183c0437786848e5dc1f6975beb707be8f79f980901e52821c"
     },
     {
       "file": "models-pinecone.png",
       "evidence": "Actual CLI models-only output from refreshed Pinecone fixture metadata; no clients or CRUD",
-      "sha256": "9acd0e80ceb2d44631d44e10492e11265a508fb1c407d48c6208f05b036b58bf"
+      "sha256": "609cb0eed40619d1b4c28221685fad254a6dd02025175b02bfdfb76935e1810f"
     },
     {
       "file": "qdrant.png",
       "evidence": "Live disposable Qdrant fixture through the actual provider and extension-host logic",
-      "sha256": "d8f17bb0bbd60b4e8508363f4676c7448827ff01e6f8286cb77d8c7cec8f076e"
+      "sha256": "7752e5c4c316caa09ee4021e0837c5533c816ce006a59e3084ac14a434bf058b"
     },
     {
       "file": "models-qdrant.png",
       "evidence": "Actual CLI models-only output from refreshed Qdrant fixture metadata; no clients or CRUD",
-      "sha256": "d52b0918fa8da22ae1f69c347d6297a7187e0ef2b06b52d0a5825d201e769b8a"
+      "sha256": "3632a1832f0043c837a606b1ab05b5414cf0a1c787d9c1358f71a3e9fb9d1d79"
     },
     {
       "file": "weaviate.png",
       "evidence": "Live disposable Weaviate fixture through the actual provider and extension-host logic",
-      "sha256": "3f3e14b8341340db1ad1e927ea59cb7a7da51d7eb75998dc2d1522012303cfa7"
+      "sha256": "ad764769a2db586fedf770bb5e519afa2a775c7b3170ab55cbe27f5d165d48ff"
     },
     {
       "file": "models-weaviate.png",
       "evidence": "Actual CLI models-only output from refreshed Weaviate fixture metadata; no clients or CRUD",
-      "sha256": "9334e82ea29dddb7763a9999ae34243e9f8050513e6ae3f6fc392b48b375ed0b"
+      "sha256": "d54dc9d8c6e483d2da9729f07edd5e0a7c173dfd29937f3425d6084b689dda3c"
     },
     {
       "file": "milvus.png",
       "evidence": "Live disposable authenticated Milvus 3.0.8 container; actual metadata, record preview and generated Rust",
-      "sha256": "29f3fffe6cd9854e53d95d5e2f1954bcae53c99ad19e36533f32f8df6b8ef1eb"
+      "sha256": "a75c8a22b3e7f11b536caa41d03c2ef2f3ae4521dc5faa4c2a0f92faef23f0db"
     },
     {
       "file": "models-milvus.png",
       "evidence": "Actual CLI models-only output from refreshed Zilliz / Milvus fixture metadata; no clients or CRUD",
-      "sha256": "588eeb07548f027e7581f0646f0ac7620b5911c3f40bf0c7db3df03e55fe71e2"
+      "sha256": "debc6a47e05c228ca406768b2f1d7dc04a2fa558aef381251f2dbc44d7e6055e"
     }
   ]
 }

@@ -102,6 +102,23 @@ mod application_checks {
             ));
             assert_eq!(delivered, 1);
             context.options = crate::sqlite::QueryOptions::default();
+            context.options.timeout = std::time::Duration::from_secs(1);
+            let mut delivered = 0;
+            assert!(matches!(
+                context
+                    .query_each::<Items>(sqlx::query("SELECT * FROM items"), |_| {
+                        delivered += 1;
+                        std::thread::sleep(std::time::Duration::from_millis(1100));
+                        Ok(())
+                    })
+                    .await,
+                Err(DbError::TimedOut)
+            ));
+            assert_eq!(
+                delivered, 1,
+                "no callbacks after a slow callback exceeds the deadline"
+            );
+            context.options = crate::sqlite::QueryOptions::default();
             assert!(matches!(
                 context
                     .query_optional::<Items>(sqlx::query("SELECT * FROM items"))
@@ -280,6 +297,22 @@ mod application_checks {
                 Err(DbError::Cancelled)
             ));
             assert_eq!(delivered, 1);
+            context.options = crate::duckdb::QueryOptions::default();
+            context.options.timeout = std::time::Duration::from_secs(1);
+            let mut delivered = 0;
+            assert!(matches!(
+                context.query_each::<Projection>(
+                    "SELECT range::BIGINT AS n FROM range(10)",
+                    &[],
+                    |_| {
+                        delivered += 1;
+                        std::thread::sleep(std::time::Duration::from_millis(1100));
+                        Ok(())
+                    }
+                ),
+                Err(DbError::TimedOut)
+            ));
+            assert_eq!(delivered, 1, "buffered rows must not outlive the deadline");
             context.options = crate::duckdb::QueryOptions::default();
             assert!(matches!(
                 context
