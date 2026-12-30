@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Retain known key referenceability differences in schema comparison and include declared primary keys in documentation exports.
+
 - Preserve original files when exporting to linked paths, reject stale CSV exports, and compare missing schemas and declared/imported constraints correctly.
 
 - Add saved diagrams with independent membership/layout, bounded relational SELECT tools and CSV results, directional schema comparison, and offline HTML/Markdown documentation exports.

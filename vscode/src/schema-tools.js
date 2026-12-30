@@ -59,6 +59,7 @@ function catalog(doc, other) {
         name: counterpart?.name || "Declared primary key",
         columns: primary,
         primary: true,
+        referenceable: true,
       });
     }
     for (const column of table.columns) {
@@ -189,10 +190,18 @@ function compare(source, target) {
       });
   }
   for (const field of ["keys", "relationships"]) {
-    const normalize = (entry, schema) =>
+    const normalize = (entry, schema, counterparts) =>
       Object.fromEntries(
         Object.entries(entry)
-          .filter(([key]) => key !== "referenceable")
+          .filter(
+            ([key]) =>
+              key !== "referenceable" ||
+              (typeof entry.referenceable === "boolean" &&
+                typeof counterparts.find(
+                  (other) =>
+                    other.table === entry.table && other.name === entry.name,
+                )?.referenceable === "boolean"),
+          )
           .map(([key, value]) => [
             key,
             ["schema", "from_schema", "to_schema"].includes(key) &&
@@ -202,8 +211,12 @@ function compare(source, target) {
           ]),
       );
     entries(
-      sourceCatalog[field].map((v) => normalize(v, source.schema)),
-      targetCatalog[field].map((v) => normalize(v, target.schema)),
+      sourceCatalog[field].map((v) =>
+        normalize(v, source.schema, targetCatalog[field]),
+      ),
+      targetCatalog[field].map((v) =>
+        normalize(v, target.schema, sourceCatalog[field]),
+      ),
       field === "keys" ? "Key" : "Relationship",
       "",
       (v) => JSON.stringify([v.table || v.from_table, v.name]),
@@ -266,6 +279,7 @@ function diagramSvg(doc, diagram) {
 }
 function documentation(wrapper, format) {
   const doc = M.validate(wrapper.design);
+  const definitions = catalog(doc, doc);
   const diagrams = wrapper.diagrams || [
     { id: "all", name: "All objects", tables: [] },
   ];
@@ -289,7 +303,7 @@ function documentation(wrapper, format) {
       doc.tables
         .map(
           (table) =>
-            `## ${markdown(table.name)}${table.draft ? " (draft)" : ""}\n\n| Column | Type | Nullable | Default | Identity/generated |\n| --- | --- | --- | --- | --- |\n${table.columns.map((c) => `| ${markdown(c.name)}${c.draft ? " (draft)" : ""} | ${markdown(c.dataType)} | ${!!c.nullable} | ${markdown(c.default)} | ${!!c.identity}/${!!c.generated} |`).join("\n")}\n\nKeys and relationships:\n\n\`\`\`json\n${JSON.stringify({ keys: doc.catalog.keys.filter((k) => k.table === table.name), relationships: doc.catalog.relationships.filter((r) => r.from_table === table.name), draftReferences: table.columns.filter((c) => c.reference).map((c) => ({ column: c.name, ...c.reference })), ...(table.recordSchema ? { recordSchema: table.recordSchema } : {}) }, null, 2)}\n\`\`\`\n`,
+            `## ${markdown(table.name)}${table.draft ? " (draft)" : ""}\n\n| Column | Type | Nullable | Default | Identity/generated |\n| --- | --- | --- | --- | --- |\n${table.columns.map((c) => `| ${markdown(c.name)}${c.draft ? " (draft)" : ""} | ${markdown(c.dataType)} | ${!!c.nullable} | ${markdown(c.default)} | ${!!c.identity}/${!!c.generated} |`).join("\n")}\n\nKeys and relationships:\n\n\`\`\`json\n${JSON.stringify({ keys: definitions.keys.filter((k) => k.table === table.name), relationships: definitions.relationships.filter((r) => r.from_table === table.name), draftReferences: table.columns.filter((c) => c.reference).map((c) => ({ column: c.name, ...c.reference })), ...(table.recordSchema ? { recordSchema: table.recordSchema } : {}) }, null, 2)}\n\`\`\`\n`,
         )
         .join("\n")
     );
@@ -310,7 +324,7 @@ function documentation(wrapper, format) {
     doc.tables
       .map(
         (table) =>
-          `<section><h2>${escapeHtml(table.name)}${table.draft ? " (draft)" : ""}</h2><table><tr><th>Column</th><th>Type</th><th>Nullable</th><th>Default</th><th>Identity/generated</th></tr>${table.columns.map((c) => `<tr><td>${escapeHtml(c.name)}${c.draft ? " (draft)" : ""}</td><td>${escapeHtml(c.dataType)}</td><td>${!!c.nullable}</td><td>${escapeHtml(c.default)}</td><td>${!!c.identity}/${!!c.generated}</td></tr>`).join("")}</table><h3>Keys and relationships</h3><pre>${escapeHtml(JSON.stringify({ keys: doc.catalog.keys.filter((k) => k.table === table.name), relationships: doc.catalog.relationships.filter((r) => r.from_table === table.name), draftReferences: table.columns.filter((c) => c.reference).map((c) => ({ column: c.name, ...c.reference })), ...(table.recordSchema ? { recordSchema: table.recordSchema } : {}) }, null, 2))}</pre></section>`,
+          `<section><h2>${escapeHtml(table.name)}${table.draft ? " (draft)" : ""}</h2><table><tr><th>Column</th><th>Type</th><th>Nullable</th><th>Default</th><th>Identity/generated</th></tr>${table.columns.map((c) => `<tr><td>${escapeHtml(c.name)}${c.draft ? " (draft)" : ""}</td><td>${escapeHtml(c.dataType)}</td><td>${!!c.nullable}</td><td>${escapeHtml(c.default)}</td><td>${!!c.identity}/${!!c.generated}</td></tr>`).join("")}</table><h3>Keys and relationships</h3><pre>${escapeHtml(JSON.stringify({ keys: definitions.keys.filter((k) => k.table === table.name), relationships: definitions.relationships.filter((r) => r.from_table === table.name), draftReferences: table.columns.filter((c) => c.reference).map((c) => ({ column: c.name, ...c.reference })), ...(table.recordSchema ? { recordSchema: table.recordSchema } : {}) }, null, 2))}</pre></section>`,
       )
       .join("") +
     "</html>"

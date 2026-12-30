@@ -181,3 +181,51 @@ test("declared draft keys and references compare equal to the equivalent importe
     ),
   );
 });
+
+test("comparison preserves known key referenceability changes but tolerates legacy unknown metadata", () => {
+  const source = M.empty("app");
+  source.tables = [
+    {
+      name: "items",
+      columns: [{ name: "id", dataType: "bigint", nullable: false }],
+    },
+  ];
+  source.catalog.keys = [
+    {
+      schema: "app",
+      table: "items",
+      name: "items_unique",
+      columns: ["id"],
+      primary: false,
+      referenceable: true,
+    },
+  ];
+  const target = structuredClone(source);
+  target.catalog.keys[0].referenceable = false;
+  const result = S.compare(source, target);
+  assert.ok(
+    result.differences.some(
+      (entry) =>
+        entry.kind === "Key" &&
+        entry.expected.referenceable === true &&
+        entry.actual.referenceable === false,
+    ),
+  );
+  delete target.catalog.keys[0].referenceable;
+  assert.deepEqual(S.compare(source, target).differences, []);
+});
+test("HTML and Markdown documentation include primary keys declared on draft tables", () => {
+  const doc = D.createDesign("app", true);
+  assert.equal(doc.design.catalog.keys.length, 0);
+  for (const format of ["html", "md"]) {
+    const content = S.documentation(doc, format).replaceAll("&quot;", '"');
+    assert.match(
+      content,
+      /"columns":\s*\[\s*"customer_id"\s*\][\s\S]*?"primary": true/,
+    );
+    assert.match(
+      content,
+      /"columns":\s*\[\s*"order_id"\s*\][\s\S]*?"primary": true/,
+    );
+  }
+});
