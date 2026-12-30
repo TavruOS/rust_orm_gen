@@ -332,6 +332,54 @@ async fn main() -> Result {
     assert!(!context.is_poisoned());
     assert_eq!(count(&other, "items").await?, before);
     drop(context);
+    // Schema additions after generation cannot shift version/identity metadata.
+    other.batch_execute("ALTER TABLE orm_tracking_fixture.schema_drift ADD COLUMN future_text text DEFAULT 'future'; BEGIN; INSERT INTO orm_tracking_fixture.schema_drift(id,name) VALUES(1,'first'),(2,'second'); COMMIT;").await?;
+    let mut context = TrackedContext::new(&mut client);
+    let a = context
+        .find::<db::schema_drift::SchemaDrift>(&db::schema_drift_crud::SchemaDriftKey { id: 1 })
+        .await?
+        .unwrap();
+    let b = context
+        .find::<db::schema_drift::SchemaDrift>(&db::schema_drift_crud::SchemaDriftKey { id: 2 })
+        .await?
+        .unwrap();
+    assert!(
+        a != b,
+        "same-transaction rows have distinct primary-key identities after ALTER TABLE"
+    );
+    assert_eq!(context.get(&a)?.id, 1);
+    assert_eq!(context.get(&b)?.id, 2);
+    context.edit(&a)?.name = "updated after text addition".into();
+    assert_eq!(context.save_changes().await?, 1);
+    drop(context);
+    other.batch_execute("ALTER TABLE orm_tracking_fixture.schema_drift ADD COLUMN future_count integer DEFAULT 7").await?;
+    let mut context = TrackedContext::new(&mut client);
+    let b = context
+        .find::<db::schema_drift::SchemaDrift>(&db::schema_drift_crud::SchemaDriftKey { id: 2 })
+        .await?
+        .unwrap();
+    context.edit(&b)?.name = "updated after integer addition".into();
+    let added = context.add::<db::schema_drift::SchemaDrift>(db::schema_drift::NewSchemaDrift {
+        id: 3,
+        name: "insert after schema addition".into(),
+    })?;
+    assert_eq!(context.save_changes().await?, 2);
+    assert_eq!(context.get(&added)?.id, 3);
+    other
+        .execute(
+            "UPDATE orm_tracking_fixture.schema_drift SET future_count=8 WHERE id=2",
+            &[],
+        )
+        .await?;
+    context.edit(&b)?.name = "stale after unseen column change".into();
+    assert!(matches!(
+        context.save_changes().await,
+        Err(DbError::ConcurrencyConflict { .. })
+    ));
+    context.reload(&b).await?;
+    context.remove(&added)?;
+    assert_eq!(context.save_changes().await?, 1);
+    drop(context);
     cancellation_and_unknown(&other).await?;
     driver.abort();
     other_driver.abort();

@@ -259,13 +259,11 @@ fn postgres_tracking(
         "DELETE FROM {target} WHERE {condition} AND xmin::text=${}",
         keys.len() + 1
     );
-    let version_index = table.columns.len();
-    let identity_index = version_index + 1;
     let table_label = format!("{}.{}", table.schema, table.name);
     Ok(format!(
         r#"
 fn __orm_snapshot(row: &tokio_postgres::Row) -> __db::DbResult<__db::EntitySnapshot<{model}>> {{
-    Ok(__db::EntitySnapshot::new(from_row(row).map_err(__db::DbError::database)?, row.try_get({version_index}).map_err(__db::DbError::database)?, row.try_get({identity_index}).map_err(__db::DbError::database)?))
+    Ok(__db::EntitySnapshot::new(from_row(row).map_err(__db::DbError::database)?, row.try_get(row.len()-2).map_err(__db::DbError::database)?, row.try_get(row.len()-1).map_err(__db::DbError::database)?))
 }}
 impl __db::TrackedEntity for {model} {{
     type New=super::{module}::New{name};

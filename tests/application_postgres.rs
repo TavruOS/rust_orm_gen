@@ -14,6 +14,7 @@ CREATE TABLE orm_tracking_fixture.generated(id bigint GENERATED ALWAYS AS IDENTI
 CREATE TABLE orm_tracking_fixture.floats(id integer PRIMARY KEY,value double precision,"values" real[]);
 CREATE TABLE orm_tracking_fixture.key_only(id integer PRIMARY KEY);
 CREATE TABLE orm_tracking_fixture.no_key(label text);
+CREATE TABLE orm_tracking_fixture.schema_drift(id integer PRIMARY KEY,name text NOT NULL);
 CREATE TABLE orm_tracking_fixture.slow(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,name text NOT NULL);
 CREATE FUNCTION orm_tracking_fixture.wait_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.3); RETURN NEW; END $$;
 CREATE TRIGGER wait_write BEFORE INSERT ON orm_tracking_fixture.slow FOR EACH ROW EXECUTE FUNCTION orm_tracking_fixture.wait_write();
