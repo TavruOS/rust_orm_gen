@@ -2,7 +2,7 @@
 
 Use Node.js 24.5 or newer. Install the test dependencies with `npm ci --ignore-scripts` in `vscode/` and install Chromium with `npx playwright install chromium`.
 
-`npm test` runs the host/model/provider checks. `npm run test:ui` runs headless webview tests; `npm run test:host` runs a separate VS Code extension host (`xvfb-run -a` on headless Linux). The database regression scripts use their own disposable fixtures and remove them afterward.
+`npm test` runs the host/model/provider checks. `npm run test:ui` runs headless webview tests; `npm run test:host` runs a separate VS Code extension host (`xvfb-run -a` on headless Linux). The native host test includes real Cargo task success, compiler failure, cancellation and cleanup in a disposable project. Browser tests cover light/dark/high-contrast tokens, font scaling, narrow panes and keyboard focus. Unit/host-harness tests cover abort propagation, late-result suppression, protected write phases and setup guidance. The database regression scripts use their own disposable fixtures and remove them afterward.
 
 ## Generated CRUD checks
 
@@ -23,7 +23,7 @@ This requires Docker, OpenSSL, and the official DuckDB, MariaDB and SQLite clien
 
 The runner serves the current webview on an ephemeral loopback port. Its native VS Code API bridge is simulated, while the actual extension-host logic calls the real CLI/providers. PostgreSQL screenshots execute migrations, recovery and generation only in a new disposable database. Other provider screenshots reconnect to the integration scripts' live disposable fixtures; Pinecone uses an explicit local HTTP API-contract example; Milvus uses the authenticated live container described below. Native authentication, installation, file-picker and confirmation dialogs are not fabricated or captured. No user database, saved design or connection profile is used.
 
-Thirty-five PNGs and `guides/images/workflows/manifest.json` record the capture basis and source/image hashes. The runner checks that fixture credentials do not appear in visible content. Visually inspect the captures for readability before committing them. `docs:check` validates local guide/README links, heading anchors, PNG dimensions, screenshot coverage and source/image provenance. Changes to captured implementation files require regeneration. Test-only changes and prose changes do not.
+Thirty-nine PNGs and `guides/images/workflows/manifest.json` record the capture basis and source/image hashes. The runner checks that fixture credentials do not appear in visible content. Visually inspect the captures for readability before committing them. `docs:check` validates local guide/README links, heading anchors, PNG dimensions, screenshot coverage and source/image provenance. Changes to captured implementation files require regeneration. Test-only changes and prose changes do not.
 
 The workflow guide source and screenshots are bundled with the VSIX. **Rust ORM: Open User Guide** opens `guides/index.md` in the built-in Markdown preview. Publication and hosted-account acceptance are separate from local capture generation.
 

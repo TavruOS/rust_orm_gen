@@ -268,3 +268,64 @@ test("Chroma inspects collection metadata only with bounded responses, encoded s
     /HTTP 401/,
   );
 });
+
+test("cancellation terminates a real relational client process", async (t) => {
+  const { execFile } = require("node:child_process");
+  const { promisify } = require("node:util");
+  const run = promisify(execFile);
+  const controller = new AbortController();
+  const name = await file(t);
+  let started, closed;
+  const ready = new Promise((resolve) => {
+    started = resolve;
+  });
+  const pending = P.inspect(
+    { provider: "sqlite", file: name },
+    "main",
+    {},
+    {
+      signal: controller.signal,
+      exec: (_binary, _args, options) => {
+        const task = run(
+          process.execPath,
+          ["-e", 'process.stdout.write("ready"); setInterval(()=>{},1000)'],
+          options,
+        );
+        task.child.stdout.once("data", started);
+        closed = new Promise((resolve) => task.child.once("close", resolve));
+        return task;
+      },
+    },
+  );
+  await ready;
+  controller.abort();
+  await assert.rejects(pending, /aborted/i);
+  await closed;
+});
+
+test("cancellation aborts vector HTTP reads before accepting metadata", async () => {
+  const controller = new AbortController();
+  let started;
+  const ready = new Promise((resolve) => {
+    started = resolve;
+  });
+  const pending = P.inspect(
+    { provider: "qdrant", url: "https://vectors.example", token: "private" },
+    "qdrant",
+    {},
+    {
+      signal: controller.signal,
+      fetch: async (_url, options) => {
+        started(options.signal);
+        await new Promise((resolve) =>
+          options.signal.addEventListener("abort", resolve, { once: true }),
+        );
+        options.signal.throwIfAborted();
+      },
+    },
+  );
+  const signal = await ready;
+  controller.abort();
+  await assert.rejects(pending, /aborted/i);
+  assert.equal(signal.aborted, true);
+});

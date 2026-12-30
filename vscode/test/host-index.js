@@ -5,6 +5,8 @@ const os = require("node:os");
 const path = require("node:path");
 const vscode = require("vscode");
 const D = require("../src/design-document");
+const CargoCheck = require("../src/cargo-check");
+const RustSetup = require("../src/rust-setup");
 const { DesignerEditor, VIEW } = require("../src/extension");
 exports.run = async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "orm-editor-host-"));
@@ -115,6 +117,95 @@ exports.run = async () => {
         ),
     );
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    const project = path.join(root, "cargo-fixture");
+    await fs.mkdir(path.join(project, "src", "db"), { recursive: true });
+    const manifest = path.join(project, "Cargo.toml");
+    await fs.writeFile(
+      manifest,
+      '[package]\nname="orm_native_check"\nversion="0.0.0"\nedition="2021"\n',
+    );
+    await fs.writeFile(
+      path.join(project, "src", "db", "mod.rs"),
+      "pub struct Item { pub id: i64 }\n",
+    );
+    const setup = RustSetup.guide(
+      {
+        provider: "postgres",
+        crud: true,
+        output: path.join(project, "src", "db"),
+      },
+      manifest,
+    );
+    const declaration = setup.match(/```rust\n([\s\S]*?)\n```/)[1];
+    await fs.writeFile(
+      path.join(project, "src", "main.rs"),
+      declaration + "\nfn main() { let _ = db::Item { id: 1 }.id; }\n",
+    );
+    assert.equal(
+      await CargoCheck.check(
+        vscode,
+        manifest,
+        { DATABASE_URL: "" },
+        new AbortController().signal,
+      ),
+      0,
+      "native Cargo task compiles the included module",
+    );
+    await fs.writeFile(
+      path.join(project, "src", "main.rs"),
+      "mod db; fn main() { let _ = db::Item { missing: 1 }; }\n",
+    );
+    assert.notEqual(
+      await CargoCheck.check(
+        vscode,
+        manifest,
+        { DATABASE_URL: "" },
+        new AbortController().signal,
+      ),
+      0,
+      "native Cargo task reports compiler failure",
+    );
+    await fs.writeFile(
+      path.join(project, "src", "main.rs"),
+      "mod db; fn main() { let _ = db::Item { id: 1 }.id; }\n",
+    );
+    await fs.writeFile(
+      path.join(project, "build.rs"),
+      'fn main() { std::fs::write("check-started", "yes").unwrap(); std::thread::sleep(std::time::Duration::from_secs(60)); }\n',
+    );
+    const controller = new AbortController();
+    const running = CargoCheck.check(
+      vscode,
+      manifest,
+      { DATABASE_URL: "" },
+      controller.signal,
+    );
+    let started = false;
+    try {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        try {
+          await fs.access(path.join(project, "check-started"));
+          started = true;
+          break;
+        } catch {}
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      assert.equal(
+        started,
+        true,
+        "native task starts the disposable build script",
+      );
+    } finally {
+      controller.abort();
+    }
+    assert.notEqual(
+      await running,
+      0,
+      "native task cancellation does not claim success",
+    );
+    console.log(
+      "PASS: native VS Code Cargo task success, compiler diagnostics and cancellation",
+    );
   } finally {
     DesignerEditor.prototype.resolveCustomTextEditor = original;
     await fs.rm(root, { recursive: true, force: true });

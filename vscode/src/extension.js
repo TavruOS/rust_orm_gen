@@ -10,6 +10,8 @@ const D = require("./design-document");
 const P = require("./providers");
 const S = require("./schema-tools");
 const Q = require("./query-builder");
+const RustSetup = require("./rust-setup");
+const CargoCheck = require("./cargo-check");
 const { cliPath } = require("./cli");
 const exec = promisify(execFile);
 const VIEW = "rustOrmDesigner.design";
@@ -117,15 +119,16 @@ class DesignerEditor {
       );
     await vscode.commands.executeCommand("vscode.openWith", uri, VIEW);
   }
-  async runCli(args, connection = { url: "" }) {
+  async runCli(args, connection = { url: "" }, signal) {
     if (!vscode.workspace.isTrusted)
       throw Error("Workspace trust is required.");
+    signal?.throwIfAborted();
     const binary = cliPath(
       this.context.extensionPath,
       vscode.workspace.getConfiguration("rustOrmDesigner").get("cliPath", ""),
     );
     try {
-      return await exec(
+      const result = await exec(
         binary,
         [...args, ...(connection.ca ? ["--ssl-root-cert", connection.ca] : [])],
         {
@@ -136,9 +139,13 @@ class DesignerEditor {
           timeout: args[0] === "apply" ? 180000 : 60000,
           maxBuffer: 16 * 1024 * 1024,
           windowsHide: true,
+          signal,
         },
       );
+      signal?.throwIfAborted();
+      return result;
     } catch (error) {
+      if (signal?.aborted) signal.throwIfAborted();
       const text =
         error.code === "ENOENT"
           ? "Bundled CLI not found. Reinstall the matching platform package."
@@ -152,9 +159,17 @@ class DesignerEditor {
       throw Error(text);
     }
   }
-  async generateRust(args, active, wrapper, names, output, crud = false) {
+  async generateRust(
+    args,
+    active,
+    wrapper,
+    names,
+    output,
+    crud = false,
+    signal,
+  ) {
     if ((wrapper.provider || "postgres") === "postgres")
-      return this.runCli(args, active);
+      return this.runCli(args, active, signal);
     const temp = await fs.mkdtemp(path.join(os.tmpdir(), "orm-model-request-"));
     try {
       const request = path.join(temp, "request.json");
@@ -180,14 +195,18 @@ class DesignerEditor {
         }),
         { mode: 0o600 },
       );
-      return await this.runCli([
-        "models",
-        "--request",
-        request,
-        "--output",
-        output,
-        ...args.filter((arg) => ["--check", "--force"].includes(arg)),
-      ]);
+      return await this.runCli(
+        [
+          "models",
+          "--request",
+          request,
+          "--output",
+          output,
+          ...args.filter((arg) => ["--check", "--force"].includes(arg)),
+        ],
+        { url: "" },
+        signal,
+      );
     } finally {
       await fs.rm(temp, { recursive: true, force: true });
     }
@@ -324,10 +343,30 @@ class DesignerEditor {
   async resolveCustomTextEditor(document, panel) {
     if (!vscode.workspace.isTrusted)
       throw Error("Workspace trust is required.");
+    let disposed = false;
     const send = (type, data = {}) =>
-      panel.webview.postMessage({ type, ...data });
+      disposed
+        ? Promise.resolve(false)
+        : panel.webview.postMessage({ type, ...data });
     const read = () => D.parseDocument(document.getText());
+    let operation = null;
+    const checkCancelled = () => operation?.controller.signal.throwIfAborted();
+    const runCli = (args, active) =>
+      this.runCli(
+        args,
+        active,
+        operation?.cancellable ? operation.controller.signal : undefined,
+      );
+    const phase = async (label, cancellable = operation?.cancellable) => {
+      checkCancelled();
+      if (operation) {
+        operation.label = label;
+        operation.cancellable = !!cancellable;
+      }
+      await send("busy", { label, cancellable: !!cancellable });
+    };
     const update = async (wrapper, version = document.version) => {
+      checkCancelled();
       if (document.version !== version)
         throw Error(
           "The design changed during this operation. Your edits were preserved; retry against the current file.",
@@ -348,6 +387,8 @@ class DesignerEditor {
     let busy = false;
     let sourceFiles = new Map();
     let queryResult = null;
+    let generatedSetup = null;
+    let cargoManifest = null;
     let comparisonReport = null;
     const connection = (wrapper) => {
       const result = this.sessions.get(wrapper.connectionProfileId);
@@ -403,18 +444,23 @@ class DesignerEditor {
       if ((wrapper.provider || "postgres") === "postgres")
         return JSON.parse(
           (
-            await this.runCli(
+            await runCli(
               ["inspect", "--schema", wrapper.design.schema, "--allow-missing"],
               active,
             )
           ).stdout,
         );
       const config = vscode.workspace.getConfiguration("rustOrmDesigner");
-      return P.inspect(active, wrapper.design.schema, {
-        duckdb: config.get("duckdbPath", "") || "duckdb",
-        mariadb: config.get("mariadbPath", "") || "mariadb",
-        sqlite: config.get("sqlitePath", "") || "sqlite3",
-      });
+      return P.inspect(
+        active,
+        wrapper.design.schema,
+        {
+          duckdb: config.get("duckdbPath", "") || "duckdb",
+          mariadb: config.get("mariadbPath", "") || "mariadb",
+          sqlite: config.get("sqlitePath", "") || "sqlite3",
+        },
+        { signal: operation?.controller.signal },
+      );
     };
     const refresh = async (
       wrapper,
@@ -428,7 +474,7 @@ class DesignerEditor {
         const { uri } = await this.readPlan(document, wrapper);
         const history = JSON.parse(
           (
-            await this.runCli(
+            await runCli(
               [
                 "history",
                 "--plan",
@@ -488,9 +534,28 @@ class DesignerEditor {
     let sampling = 0,
       sampleRunning = false,
       queuedSample = null;
+    let sampleController = null;
     const listener = panel.webview.onDidReceiveMessage(async (message) => {
       if (!message || typeof message.type !== "string") return;
+      if (message.type === "cancel") {
+        if (operation?.cancellable) {
+          operation.controller.abort();
+          queryResult = null;
+          sourceFiles.clear();
+          await send("status", {
+            text: "Cancelling… waiting for the operation to stop.",
+          });
+        }
+        sampleController?.abort();
+        return;
+      }
+      if (message.type === "cancel-sample") {
+        queuedSample = null;
+        sampleController?.abort();
+        return;
+      }
       if (message.type === "sample") {
+        sampleController?.abort();
         queuedSample = { message, ticket: ++sampling };
         if (sampleRunning) return;
         sampleRunning = true;
@@ -498,7 +563,9 @@ class DesignerEditor {
           while (queuedSample) {
             const { message, ticket } = queuedSample;
             queuedSample = null;
+            const controller = (sampleController = new AbortController());
             const selectedVersion = document.version;
+            await send("sampling", { running: true });
             const result = {
               table: message.table,
               requestId: message.requestId,
@@ -532,6 +599,7 @@ class DesignerEditor {
                             message.table,
                           ],
                           active,
+                          controller.signal,
                         )
                       ).stdout,
                     )
@@ -544,20 +612,28 @@ class DesignerEditor {
                         mariadb: config.get("mariadbPath", "") || "mariadb",
                         sqlite: config.get("sqlitePath", "") || "sqlite3",
                       },
+                      { signal: controller.signal },
                     );
-              if (ticket === sampling && selectedVersion === document.version)
+              if (
+                !controller.signal.aborted &&
+                ticket === sampling &&
+                selectedVersion === document.version
+              )
                 await send("data", { ...result, data });
             } catch {
               if (ticket === sampling)
                 await send("data", {
                   ...result,
-                  error:
-                    "Could not load rows. Check the selected live table, SELECT/read permissions, connection and response size. Retry after Refresh.",
+                  error: controller.signal.aborted
+                    ? "Row preview cancelled. Use Refresh rows to retry."
+                    : "Could not load rows. Check the selected live table, SELECT/read permissions, connection and response size. Retry after Refresh.",
                 });
             }
           }
         } finally {
+          sampleController = null;
           sampleRunning = false;
+          await send("sampling", { running: false });
         }
         return;
       }
@@ -567,7 +643,12 @@ class DesignerEditor {
         } catch (error) {
           await send("error", { text: error.message });
         }
-        await send(busy ? "busy" : "idle");
+        await send(
+          busy ? "busy" : "idle",
+          busy
+            ? { label: operation?.label, cancellable: operation?.cancellable }
+            : {},
+        );
         return;
       }
       if (busy) {
@@ -577,10 +658,39 @@ class DesignerEditor {
         return;
       }
       busy = true;
+      const cancellable = [
+        "connect",
+        "refresh",
+        "compare",
+        "query",
+        "preview",
+        "history",
+        "review",
+        "generate",
+        "check-project",
+      ].includes(message.type);
+      operation = {
+        controller: new AbortController(),
+        cancellable,
+        label: "Working…",
+      };
+      const labels = {
+        connect: "Connecting and inspecting metadata…",
+        refresh: "Refreshing catalog…",
+        compare: "Comparing schemas…",
+        query: "Running read-only query…",
+        preview: "Preparing Rust preview…",
+        history: "Loading migration history…",
+        review: "Reviewing migration…",
+        generate: "Preparing Rust generation…",
+        "check-project": "Preparing Cargo check…",
+        apply: "Applying migration; wait for the verified outcome.",
+        export: "Writing documentation…",
+      };
       let applyStarted = false;
       let committedResult = false;
       try {
-        await send("busy");
+        await phase(labels[message.type] || "Updating designer…", cancellable);
         let wrapper = read();
         let version = document.version;
         if (
@@ -638,6 +748,7 @@ class DesignerEditor {
               label = "Connected database · " + target.schema;
             } else
               throw Error("Choose a live database or saved design to compare.");
+            checkCancelled();
             const report = S.compare(wrapper.design, target);
             comparisonReport = report;
             await send("comparison", { report, label, version });
@@ -702,8 +813,7 @@ class DesignerEditor {
                   mode: 0o600,
                 });
                 data = JSON.parse(
-                  (await this.runCli(["query", "--request", file], active))
-                    .stdout,
+                  (await runCli(["query", "--request", file], active)).stdout,
                 );
               } finally {
                 await fs.rm(temp, { recursive: true, force: true });
@@ -711,12 +821,18 @@ class DesignerEditor {
             } else {
               const config =
                 vscode.workspace.getConfiguration("rustOrmDesigner");
-              data = await P.query(active, request, {
-                duckdb: config.get("duckdbPath", "") || "duckdb",
-                sqlite: config.get("sqlitePath", "") || "sqlite3",
-                mariadb: config.get("mariadbPath", "") || "mariadb",
-              });
+              data = await P.query(
+                active,
+                request,
+                {
+                  duckdb: config.get("duckdbPath", "") || "duckdb",
+                  sqlite: config.get("sqlitePath", "") || "sqlite3",
+                  mariadb: config.get("mariadbPath", "") || "mariadb",
+                },
+                { signal: operation.controller.signal },
+              );
             }
+            checkCancelled();
             if (document.version !== version)
               throw Error(
                 "Design changed during the query; results were discarded.",
@@ -787,6 +903,7 @@ class DesignerEditor {
             const active = await this.promptConnection(wrapper);
             if (!active) break;
             await refresh(wrapper, active, version, true);
+            checkCancelled();
             this.sessions.set(wrapper.connectionProfileId, active);
             const remember = await vscode.window.showQuickPick(
               [
@@ -795,6 +912,7 @@ class DesignerEditor {
               ],
               { title: "Remember connection?" },
             );
+            checkCancelled();
             if (remember?.startsWith("Remember"))
               await this.context.secrets.store(
                 "connection:" + wrapper.connectionProfileId,
@@ -866,8 +984,7 @@ class DesignerEditor {
                 { mode: 0o600 },
               );
               plan = JSON.parse(
-                (await this.runCli(["plan", "--request", request], active))
-                  .stdout,
+                (await runCli(["plan", "--request", request], active)).stdout,
               );
             } finally {
               await fs.rm(temp, { recursive: true, force: true });
@@ -905,6 +1022,10 @@ class DesignerEditor {
               document.uri,
               "..",
               ...relative.split("/"),
+            );
+            await phase(
+              "Saving immutable migration and recovery record…",
+              false,
             );
             await fs.mkdir(path.dirname(uri.fsPath), { recursive: true });
             await fs.writeFile(
@@ -975,7 +1096,7 @@ class DesignerEditor {
             applyStarted = true;
             const result = JSON.parse(
               (
-                await this.runCli(
+                await runCli(
                   [
                     "apply",
                     "--plan",
@@ -1031,7 +1152,7 @@ class DesignerEditor {
           case "history": {
             const history = JSON.parse(
               (
-                await this.runCli(
+                await runCli(
                   [
                     "history",
                     "--project-id",
@@ -1043,8 +1164,90 @@ class DesignerEditor {
                 )
               ).stdout,
             );
+            checkCancelled();
             await send("history", { history });
             await send("status", { text: "Migration history loaded." });
+            break;
+          }
+          case "setup-code": {
+            if (!generatedSetup)
+              throw Error(
+                "Generate Rust successfully before opening the setup guide.",
+              );
+            if (!cargoManifest) {
+              const files = await vscode.window.showOpenDialog({
+                title:
+                  "Choose Cargo.toml for exact module setup (Cancel for general guidance)",
+                canSelectMany: false,
+                canSelectFiles: true,
+                canSelectFolders: false,
+                filters: { "Cargo manifest": ["toml"] },
+              });
+              if (files?.length) {
+                if (
+                  path.basename(files[0].fsPath) !== "Cargo.toml" ||
+                  !(await fs.stat(files[0].fsPath)).isFile()
+                )
+                  throw Error("Select a Cargo.toml file.");
+                cargoManifest = files[0].fsPath;
+              }
+            }
+            await this.showPreview(
+              RustSetup.guide(generatedSetup, cargoManifest),
+              "rust-setup-" + randomBytes(8).toString("hex"),
+              "md",
+            );
+            break;
+          }
+          case "check-project": {
+            if (!vscode.workspace.isTrusted)
+              throw Error("Workspace trust is required.");
+            const files = await vscode.window.showOpenDialog({
+              title: "Choose the application's Cargo.toml",
+              canSelectMany: false,
+              canSelectFiles: true,
+              canSelectFolders: false,
+              filters: { "Cargo manifest": ["toml"] },
+            });
+            if (!files?.length) break;
+            const manifest = files[0].fsPath;
+            if (path.basename(manifest) !== "Cargo.toml")
+              throw Error("Select a Cargo.toml file.");
+            if (!(await fs.stat(manifest)).isFile())
+              throw Error("Cargo.toml must be a file.");
+            const consent = await vscode.window.showWarningMessage(
+              "Run cargo check --all-targets for " +
+                manifest +
+                "? Cargo may download dependencies and execute build scripts. Only continue for a project you trust.",
+              { modal: true },
+              "Run Cargo check",
+            );
+            if (consent !== "Run Cargo check") break;
+            checkCancelled();
+            if (!vscode.workspace.isTrusted)
+              throw Error("Workspace trust is required.");
+            cargoManifest = manifest;
+            await phase("Checking Cargo project…", true);
+            const env = {
+              DATABASE_URL: "",
+              PINECONE_TOKEN: "",
+              ZILLIZ_TOKEN: "",
+              ORM_TEST_TOKEN: "",
+            };
+            const code = await CargoCheck.check(
+              vscode,
+              manifest,
+              env,
+              operation.controller.signal,
+            );
+            checkCancelled();
+            if (code !== 0)
+              throw Error(
+                "Cargo check failed or was terminated. See the Cargo check terminal, fix dependencies and module paths, then retry. Ensure Cargo is installed on the extension host.",
+              );
+            await send("status", {
+              text: "Cargo check passed for the selected project's included targets. Use the setup guide to ensure the generated module is included.",
+            });
             break;
           }
           case "open-code": {
@@ -1105,6 +1308,7 @@ class DesignerEditor {
                   names,
                   temp,
                   message.crud === true,
+                  operation.controller.signal,
                 );
                 const files = [];
                 let size = 0;
@@ -1129,6 +1333,7 @@ class DesignerEditor {
                   throw Error(
                     "The design changed during Rust preview. Current edits were preserved; preview again.",
                   );
+                checkCancelled();
                 sourceFiles = new Map(
                   files.map((file) => [file.name, file.contents]),
                 );
@@ -1189,11 +1394,18 @@ class DesignerEditor {
                 break;
               args.push("--force");
             }
+            checkCancelled();
             wrapper.generation.output = path.relative(
               path.dirname(document.uri.fsPath),
               folder[0].fsPath,
             );
             await update(wrapper, version);
+            await phase(
+              mode.startsWith("Check")
+                ? "Checking generated output…"
+                : "Writing managed Rust files; wait for completion.",
+              mode.startsWith("Check"),
+            );
             const result = await this.generateRust(
               args,
               active,
@@ -1201,7 +1413,18 @@ class DesignerEditor {
               names,
               folder[0].fsPath,
               message.crud === true,
+              operation.cancellable ? operation.controller.signal : undefined,
             );
+            if (!mode.startsWith("Check")) {
+              generatedSetup = {
+                provider: wrapper.provider || "postgres",
+                crud:
+                  (wrapper.provider || "postgres") === "postgres" ||
+                  message.crud === true,
+                output: folder[0].fsPath,
+              };
+              await send("generated", { output: folder[0].fsPath });
+            }
             await send("status", { text: result.stdout.trim() });
             break;
           }
@@ -1210,21 +1433,30 @@ class DesignerEditor {
         }
         await publish();
       } catch (error) {
-        await send("error", {
-          text:
-            (committedResult
-              ? "Migration committed, but the design could not finish updating. Save the current design or reopen it and Refresh to reconcile its on-disk recovery plan. "
-              : applyStarted
-                ? "Apply did not finish cleanly. Refresh to verify history before retrying the saved migration. "
-                : "") + error.message,
-        });
+        if (operation.controller.signal.aborted) {
+          await send("status", {
+            text: "Operation cancelled. Completed catalog updates are retained; no new results were accepted.",
+          });
+        } else
+          await send("error", {
+            text:
+              (committedResult
+                ? "Migration committed, but the design could not finish updating. Save the current design or reopen it and Refresh to reconcile its on-disk recovery plan. "
+                : applyStarted
+                  ? "Apply did not finish cleanly. Refresh to verify history before retrying the saved migration. "
+                  : "") + error.message,
+          });
         await publish().catch(() => {});
       } finally {
         busy = false;
+        operation = null;
         await send("idle");
       }
     });
     panel.onDidDispose(() => {
+      disposed = true;
+      if (operation?.cancellable) operation.controller.abort();
+      sampleController?.abort();
       queuedSample = null;
       sampling++;
       changeListener.dispose();

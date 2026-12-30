@@ -11,6 +11,11 @@
     <title>Rust ORM Designer</title>
   </head>
   <body>
+    <a class="skip-link" href="#designer-title">Skip to workspace</a>
+    <section id="operation" aria-label="Current operation" hidden>
+      <span id="operation-label" role="status" aria-live="polite"></span>
+      <button id="operation-cancel" type="button">Cancel operation</button>
+    </section>
     <fieldset id="controls" aria-label="Schema designer" disabled>
       <header>
         <div class="brand">
@@ -28,7 +33,7 @@
         </nav>
       </header>
       <main>
-        <aside class="explorer">
+        <aside class="explorer" aria-label="Schema explorer">
           <div class="section-label">
             <b id="explorer-kind">EXPLORER</b>
             <span id="table-count"></span>
@@ -61,7 +66,9 @@
           <div class="canvas-toolbar">
             <div>
               <span class="section-label">SCHEMA CANVAS</span>
-              <h1 id="designer-title">PostgreSQL schema designer</h1>
+              <h1 id="designer-title" tabindex="-1">
+                PostgreSQL schema designer
+              </h1>
               <p id="summary">Tables, keys, and relationships in one place.</p>
             </div>
             <div class="zoom">
@@ -160,7 +167,7 @@
             <p id="query-note" role="status">No query run.</p>
             <pre id="query-sql" tabindex="0" aria-label="Executed SELECT"></pre>
             <div class="data-scroll">
-              <table id="query-grid">
+              <table id="query-grid" aria-label="Query results">
                 <thead></thead>
                 <tbody></tbody>
               </table>
@@ -213,7 +220,25 @@
             <div id="history-list">Connect and choose Migration history.</div>
           </div>
           <div id="code-view" class="details-view" hidden>
-            <h2>Generated Rust preview</h2>
+            <h2>Generate and use Rust</h2>
+            <ol class="generation-steps">
+              <li>Select live objects and preview their Rust output.</li>
+              <li>
+                Generate into a dedicated directory inside your Cargo project.
+              </li>
+              <li>
+                Open the setup guide, add dependencies and wire in the module.
+              </li>
+              <li>Check the Cargo project and resolve compiler diagnostics.</li>
+            </ol>
+            <p id="generation-result" role="status">
+              No files generated in this session.
+            </p>
+            <div class="code-actions">
+              <button id="generate-code">Generate selected objects</button>
+              <button id="setup-code" disabled>Open Rust setup guide</button>
+              <button id="check-project">Check Cargo project</button>
+            </div>
             <p id="code-help" class="hint">
               Preview exact models and CRUD from selected live tables before
               writing files. Apply draft schema additions first. Preview uses a
@@ -235,12 +260,17 @@
               tabindex="0"
               aria-label="Generated Rust source"
             >
-Select live tables in the explorer, then preview.</pre>
+Select live tables in the explorer, then preview.</pre
+            >
           </div>
           <div id="viewport">
             <div id="surface">
-              <svg id="relations" aria-label="Foreign key relationships"></svg>
-              <div id="cards"></div>
+              <svg id="relations" aria-hidden="true"></svg>
+              <div id="cards" aria-label="Tables on diagram"></div>
+              <p id="diagram-help" class="sr-only">
+                Select a table with Enter or Space. Move its card with arrow
+                keys. Read keys and relationships in the table inspector.
+              </p>
             </div>
           </div>
           <section
@@ -258,6 +288,9 @@ Select live tables in the explorer, then preview.</pre>
                   value="__default__"
                   maxlength="512" /></label
               ><button id="data-refresh" type="button">Refresh rows</button>
+              <button id="data-cancel" type="button" hidden>
+                Stop loading rows
+              </button>
             </div>
             <p id="data-note" role="status">
               Select a connected live table to inspect up to 10 rows.
@@ -267,18 +300,19 @@ Select live tables in the explorer, then preview.</pre>
               tabindex="0"
               aria-label="Read-only query results"
             >
-              <table id="data-grid">
+              <table id="data-grid" aria-label="Selected table sample">
                 <thead></thead>
                 <tbody></tbody>
               </table>
             </div>
           </section>
           <footer>
-            <span id="status" role="status">Ready to design.</span
+            <span id="status" role="status" aria-atomic="true"
+              >Ready to design.</span
             ><span id="workflow-tagline">PostgreSQL → plain Rust</span>
           </footer>
         </section>
-        <aside class="inspector">
+        <aside class="inspector" aria-label="Table inspector">
           <div class="section-label" id="inspector-kind">TABLE DETAILS</div>
           <h2 id="selected-name">Select a table</h2>
           <p class="subtle" id="selected-info">

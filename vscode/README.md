@@ -10,6 +10,7 @@ Run **Rust ORM: Open User Guide** to open the bundled guides in VS Code's Markdo
 
 - [Install and save your first design](guides/getting-started.md): VSIX installation, provider selection, connections, Save/Undo and reopening.
 - [Organize, query, compare and export](guides/workbench.md): saved diagram groups, relational queries, schema reports and offline documentation.
+- [Themes, cancellation and guided Rust generation](guides/development-workflow.md): editor themes, keyboard access, cancellable reads and native Cargo checks.
 - [Navigate a large schema](guides/schema-navigation.md): search columns, focus direct relationships, fit visible objects and select generation subsets.
 - [PostgreSQL: design, migrate and generate Rust](guides/postgres-workflow.md): draft editing, exact SQL review, saved plans, confirmed Apply, history, source preview, generation/check/force.
 - [DuckDB, MariaDB and SQLite](guides/relational-explorers.md): official client setup and read-only relational exploration.
