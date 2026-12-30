@@ -4,7 +4,7 @@ The development generator emits a self-contained `__orm_db.rs` for relational CR
 
 ![Generated PostgreSQL context exports and typed table accessors](images/workflows/application-context.png)
 
-This is an explicit SQL and typed mapping foundation. The application owns connections, TLS, pools, transactions and when writes occur. There is no change tracking, `SaveChanges`, automatic relationship loading or retry policy. Vector providers retain their provider-native HTTP operations.
+This is an explicit SQL and typed mapping foundation. The application owns connections, TLS, pools, transactions and when writes occur. `AppContext` executes writes immediately and has no change tracking. PostgreSQL also provides the opt-in tracked workflow below. Neither context automatically loads relationships or retries writes. Vector providers retain their provider-native HTTP operations.
 
 ## Dependencies
 
@@ -88,6 +88,44 @@ transaction.commit().await?;
 ```
 
 Handle failures by explicitly rolling back. SQLx takes `AppContext::new(&mut transaction)` through deref coercion; DuckDB takes `AppContext::new(&transaction)`. End the context borrow before committing or rolling back. Existing PostgreSQL free CRUD functions also accept a native transaction.
+
+## Tracked PostgreSQL unit of work
+
+Development PostgreSQL CRUD output also exports `TrackedContext`, `TrackedEntity`, `EntityHandle` and `EntityState`. Generated models with primary keys implement the tracking contract; keyless models and other providers continue to use explicit `AppContext` operations. The tracked context borrows a mutable native `tokio_postgres::Client` and owns a new transaction for each save. Do not start a transaction manually on that client or pass an outer transaction. Pool checkout and connection-task/TLS setup remain application responsibilities.
+
+For the illustrated demo after adding nullable `phone`:
+
+```rust
+let mut context = db::TrackedContext::new(&mut client);
+let added = context.add::<db::customers::Customers>(
+    db::customers::NewCustomers {
+        name: "Ada".into(), email: None, phone: None,
+    },
+)?;
+assert_eq!(context.state(&added)?, db::EntityState::Added);
+context.save_changes().await?;
+let customer_id = context.get(&added)?.customer_id;
+context.edit(&added)?.name = "Ada Lovelace".into();
+context.save_changes().await?;
+```
+
+`add` queues an insert input. Use `insert_input(&handle)` to inspect or `edit_insert(&handle)` to change that input before saving; the full row and generated key become available through `get` only after a confirmed commit. Database defaults and generated columns are read from the returned row. Identity sequences may have gaps after rollback.
+
+`find::<Model>(&key).await?` queries the database and returns an optional typed handle. Finding an already-tracked identity returns its existing handle and preserves local edits and the original version. `get` borrows the current entity; `edit` borrows it mutably through the context. Handles are owned, cloneable and specific to their originating context. They do not expose shared mutable references or trigger background database I/O.
+
+`state` reports Added, Unchanged, Modified, Deleted or Detached. `remove` queues deletion of a loaded row, or cancels an unsaved insert. A successful delete detaches its handle. `reload(&handle).await?` explicitly discards pending edits/deletion and reads a new snapshot using the original key; a row that no longer exists becomes Detached. Added rows cannot be reloaded before their first save.
+
+### Atomic saves and conflicts
+
+`save_changes` returns the number of entity writes committed. It validates primary-key/identity/generated fields before writing, updates only changed mutable columns and skips unchanged rows. PostgreSQL NaN scalars and array elements are stable snapshots; NULL and NaN remain distinct. All queued operations execute in handle insertion order in one transaction. Relationship dependency ordering and automatic graph inserts/deletes are not implemented; add or load dependent operations in a valid order and save generated parent keys before constructing dependent insert inputs.
+
+Updates and deletes compare the original PostgreSQL `xmin` row version along with every primary-key column. A changed, removed or newly replaced row returns `DbError::ConcurrencyConflict { table }` instead of silently overwriting it. Concurrent edits to different columns of the same row still conflict. Versions are opaque and intended for short-lived contexts; do not persist them across restores or transaction-ID wraparound. Custom concurrency columns and disconnected attach are not supported in this first provider implementation.
+
+A confirmed rollback leaves all original snapshots and pending edits intact, including insert inputs. Earlier writes and generated return values are not accepted into the tracker after a later failure. Resolve a conflict explicitly, for example by inspecting the edits and calling `reload` before reapplying a chosen change. Reload discards those edits. There are no automatic retries.
+
+Cancellation or a deadline before commit attempts rollback with a separate five-second cleanup timeout. The operation deadline may therefore be exceeded while rollback completes. When rollback is confirmed, the context remains usable, but its cancellation signal stays cancelled until replaced. A dropped save future, failed rollback or uncertain begin/commit leaves the context poisoned. `SaveOutcomeUnknown` reports uncertain database outcomes; further database operations and mutations return `ContextPoisoned`. `is_poisoned`, `state`, `get` and `insert_input` remain available to inspect or copy local drafts; those values do not confirm what committed. Discard both the context and its underlying connection and reconcile database outcomes using a fresh connection before retrying. For pooled clients, invalidate the checkout rather than returning an uncertain connection to the pool. A commit can succeed after the caller stops waiting.
+
+Read limits also bound the number of allocated tracking slots; detached slots are not reused. A unit of work rejects more than 1,000 pending writes before any I/O. Use short-lived contexts. Mixing immediate SQL/CRUD writes with tracked snapshots requires explicit reload or conflict handling; immediate operations do not update a tracker's originals.
 
 ## Bounds and cancellation
 

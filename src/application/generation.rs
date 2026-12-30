@@ -3,6 +3,7 @@ pub(crate) fn postgres_support() -> String {
         include_str!("error.rs"),
         include_str!("async_options.rs"),
         include_str!("postgres.rs"),
+        include_str!("tracked.rs"),
     ]
     .join("\n")
 }
@@ -85,11 +86,12 @@ impl<'ctx, 'conn, C: tokio_postgres::GenericClient + Sync> __OrmRepository<'ctx,
     } else {
         code += "}\n";
     }
+    code += &postgres_tracking(table)?;
     Ok(code)
 }
 
 pub(crate) fn postgres_index(modules: &[String]) -> String {
-    let mut code = String::from("pub mod __orm_db;\npub use __orm_db::{AppContext, FromRow, DbError, DbResult, QueryOptions, Cancellation};\nimpl<'conn, C: tokio_postgres::GenericClient + Sync> AppContext<'conn, C> {\n");
+    let mut code = String::from("pub mod __orm_db;\npub use __orm_db::{\n    AppContext, FromRow, DbError, DbResult, QueryOptions, Cancellation,\n    TrackedContext, TrackedEntity, EntityHandle, EntityState,\n};\nimpl<'conn, C: tokio_postgres::GenericClient + Sync> AppContext<'conn, C> {\n");
     for module in modules {
         code += &format!("pub fn table_{module}(&self) -> {module}_crud::__OrmRepository<'_, 'conn, C> {{ {module}_crud::__OrmRepository::new(self) }}\n");
     }
@@ -135,4 +137,165 @@ pub(crate) fn relational_index(provider: &str, modules: &[String]) -> String {
         code+=&format!("pub fn table_{module}(&{mutable}self)->{module}_crud::__OrmRepository<'_, 'conn> {{ {module}_crud::__OrmRepository::new(self) }}\n");
     }
     code + "}\n"
+}
+
+fn same_value(ty: &str, a: &str, b: &str) -> String {
+    if let Some(inner) = ty.strip_suffix('?') {
+        return format!(
+            "match ({a},{b}) {{ (None,None)=>true,(Some(__a),Some(__b))=>{},_=>false }}",
+            same_value(inner, "__a", "__b")
+        );
+    }
+    if let Some(inner) = ty.strip_suffix("[]") {
+        return format!(
+            "({a}).len()==({b}).len() && ({a}).iter().zip(({b}).iter()).all(|(__a,__b)|{})",
+            same_value(&format!("{inner}?"), "__a", "__b")
+        );
+    }
+    if ["real", "double precision", "float4", "float8"].contains(&ty) {
+        format!("(({a})==({b}) || (({a}).is_nan() && ({b}).is_nan()))")
+    } else {
+        format!("({a})==({b})")
+    }
+}
+fn postgres_tracking(
+    table: &crate::metadata::TableMetadata,
+) -> Result<String, crate::error::OrmError> {
+    use crate::{
+        crud::quote_identifier as quote,
+        generator::{field_name, module_name, type_name},
+    };
+    if table.primary_key.is_empty() {
+        return Ok(String::new());
+    }
+    let module = module_name(&table.name);
+    let name = type_name(&table.name);
+    let model = format!("super::{module}::{name}");
+    let target = format!("{}.{}", quote(&table.schema), quote(&table.name));
+    let keys = table
+        .primary_key
+        .iter()
+        .map(|k| quote(k))
+        .collect::<Vec<_>>();
+    let returning = format!("*,xmin::text,jsonb_build_array({})::text", keys.join(","));
+    let condition = keys
+        .iter()
+        .enumerate()
+        .map(|(i, k)| format!("{k}=${}", i + 1))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    let key_params = table
+        .primary_key
+        .iter()
+        .map(|k| format!("&key.{}", field_name(k)))
+        .collect::<Vec<_>>()
+        .join(",");
+    let fetch = format!("SELECT {returning} FROM {target} WHERE {condition}");
+    let inserted = table
+        .columns
+        .iter()
+        .filter(|c| !c.has_default && !c.generated && !c.identity)
+        .collect::<Vec<_>>();
+    let insert = if inserted.is_empty() {
+        format!("INSERT INTO {target} DEFAULT VALUES RETURNING {returning}")
+    } else {
+        format!(
+            "INSERT INTO {target} ({}) VALUES ({}) RETURNING {returning}",
+            inserted
+                .iter()
+                .map(|c| quote(&c.name))
+                .collect::<Vec<_>>()
+                .join(","),
+            (1..=inserted.len())
+                .map(|i| format!("${i}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    let insert_params = inserted
+        .iter()
+        .map(|c| format!("&input.{}", field_name(&c.name)))
+        .collect::<Vec<_>>()
+        .join(",");
+    let comparisons = table
+        .columns
+        .iter()
+        .map(|c| {
+            same_value(
+                &c.data_type,
+                &format!("&original.{}", field_name(&c.name)),
+                &format!("&current.{}", field_name(&c.name)),
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut validation = String::new();
+    let mut assignments = String::new();
+    for (column, equal) in table.columns.iter().zip(&comparisons) {
+        if column.generated || column.identity || table.primary_key.contains(&column.name) {
+            validation+=&format!("if !({equal}) {{ return Err(__db::DbError::InvalidInput(\"tracked primary keys, identity and generated fields cannot be edited\")); }}\n");
+        } else {
+            let quoted = quote(&column.name);
+            let field = field_name(&column.name);
+            assignments+=&format!("if !({equal}) {{ values.push(&current.{field}); assignments.push(format!(\"{{}}=${{}}\",{quoted:?},values.len())); }}\n");
+        }
+    }
+    let original_params = table
+        .primary_key
+        .iter()
+        .map(|k| format!("&original.{}", field_name(k)))
+        .collect::<Vec<_>>()
+        .join(",");
+    let update_conditions = table.primary_key.iter().zip(&keys).map(|(name,key)| format!("values.push(&original.{}); conditions.push(format!(\"{{}}=${{}}\",{key:?},values.len()));\n",field_name(name))).collect::<String>();
+    let key_fields = table
+        .primary_key
+        .iter()
+        .map(|name| {
+            let field = field_name(name);
+            format!("{field}:entity.{field}.clone()")
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let delete = format!(
+        "DELETE FROM {target} WHERE {condition} AND xmin::text=${}",
+        keys.len() + 1
+    );
+    let version_index = table.columns.len();
+    let identity_index = version_index + 1;
+    let table_label = format!("{}.{}", table.schema, table.name);
+    Ok(format!(
+        r#"
+fn __orm_snapshot(row: &tokio_postgres::Row) -> __db::DbResult<__db::EntitySnapshot<{model}>> {{
+    Ok(__db::EntitySnapshot::new(from_row(row).map_err(__db::DbError::database)?, row.try_get({version_index}).map_err(__db::DbError::database)?, row.try_get({identity_index}).map_err(__db::DbError::database)?))
+}}
+impl __db::TrackedEntity for {model} {{
+    type New=super::{module}::New{name};
+    type Key={name}Key;
+    const TABLE:&'static str={table_label:?};
+    fn key(entity:&Self)->Self::Key {{ {name}Key {{ {key_fields} }} }}
+    fn same(original:&Self,current:&Self)->bool {{ {} }}
+    fn validate(original:&Self,current:&Self)->__db::DbResult<()> {{ {validation} Ok(()) }}
+    fn fetch<'a>(client:&'a tokio_postgres::Client,key:&'a Self::Key)->impl std::future::Future<Output=__db::DbResult<Option<__db::EntitySnapshot<Self>>>>+Send+'a {{ async move {{
+        client.query_opt({fetch:?},&[{key_params}]).await.map_err(__db::DbError::database)?.as_ref().map(__orm_snapshot).transpose()
+    }} }}
+    fn insert<'a>(tx:&'a tokio_postgres::Transaction<'_>,input:&'a Self::New)->impl std::future::Future<Output=__db::DbResult<__db::EntitySnapshot<Self>>>+Send+'a {{ async move {{
+        __orm_snapshot(&tx.query_one({insert:?},&[{insert_params}]).await.map_err(__db::DbError::database)?)
+    }} }}
+    fn update<'a>(tx:&'a tokio_postgres::Transaction<'_>,original:&'a Self,current:&'a Self,version:&'a str)->impl std::future::Future<Output=__db::DbResult<__db::EntitySnapshot<Self>>>+Send+'a {{ async move {{
+        <Self as __db::TrackedEntity>::validate(original,current)?;
+        let mut values:Vec<&(dyn tokio_postgres::types::ToSql+Sync)>=Vec::new();
+        let mut assignments:Vec<String>=Vec::new(); {assignments}
+        if assignments.is_empty() {{ return Err(__db::DbError::InvalidInput("no mutable changes")); }}
+        let mut conditions=Vec::new(); {update_conditions}
+        values.push(&version); conditions.push(format!("xmin::text=${{}}",values.len()));
+        let sql=format!("UPDATE {{}} SET {{}} WHERE {{}} RETURNING {{}}",{target:?},assignments.join(","),conditions.join(" AND "),{returning:?});
+        let row=tx.query_opt(&sql,&values).await.map_err(__db::DbError::database)?.ok_or(__db::DbError::ConcurrencyConflict{{table:Self::TABLE}})?;
+        __orm_snapshot(&row)
+    }} }}
+    fn delete<'a>(tx:&'a tokio_postgres::Transaction<'_>,original:&'a Self,version:&'a str)->impl std::future::Future<Output=__db::DbResult<()>>+Send+'a {{ async move {{
+        if tx.execute({delete:?},&[{original_params},&version]).await.map_err(__db::DbError::database)?==0 {{ return Err(__db::DbError::ConcurrencyConflict{{table:Self::TABLE}}); }} Ok(())
+    }} }}
+}}
+"#,
+        comparisons.join(" && ")
+    ))
 }

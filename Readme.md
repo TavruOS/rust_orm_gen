@@ -6,6 +6,8 @@ Generate readable Rust models and CRUD functions from an existing PostgreSQL dat
 
 [Project site](https://tavruos.github.io/rust_orm_gen/) · [Demo](examples/README.md) · [Development](DEVELOPMENT_SETUP.md) · [Changes](CHANGELOG.md) · [Releasing](RELEASING.md)
 
+The long-term goal is an integrated Rust ORM with typed queries, tracked units of work, relationship loading and model-driven migrations, supported by the VS Code designer. See the [development roadmap](ROADMAP.md) for milestones and the distinction between current functionality and planned capabilities.
+
 ## Generate code with one command
 
 Install the published **0.5.0** release from [crates.io](https://crates.io/crates/rust_orm_gen/0.5.0):
@@ -69,7 +71,7 @@ The database supplies generated IDs and defaults. Insert inputs omit columns wit
 
 Arbitrary and composite primary keys receive get/delete/update methods; key arguments follow declared primary-key order. Tables without primary keys receive create/list only. Update is omitted when there are no writable non-key columns. Keyed lists order by primary key; unkeyed list order is unspecified.
 
-The development generator also provides [application queries and a lightweight context](vscode/guides/application-context.md): typed table access, explicit SQL projections, streaming reads, bounded batches and caller-owned transactions.
+The development generator also provides [application queries and a lightweight context](vscode/guides/application-context.md): typed table access, explicit SQL projections, streaming reads, bounded batches and caller-owned transactions. PostgreSQL additionally supports opt-in `TrackedContext` units of work with transactional `save_changes` and optimistic concurrency; see the [tracked workflow](vscode/guides/application-context.md#tracked-postgresql-unit-of-work).
 
 ## Regenerate safely
 
