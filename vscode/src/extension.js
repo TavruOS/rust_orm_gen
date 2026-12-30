@@ -343,8 +343,11 @@ class DesignerEditor {
   async resolveCustomTextEditor(document, panel) {
     if (!vscode.workspace.isTrusted)
       throw Error("Workspace trust is required.");
+    let disposed = false;
     const send = (type, data = {}) =>
-      panel.webview.postMessage({ type, ...data });
+      disposed
+        ? Promise.resolve(false)
+        : panel.webview.postMessage({ type, ...data });
     const read = () => D.parseDocument(document.getText());
     let operation = null;
     const checkCancelled = () => operation?.controller.signal.throwIfAborted();
@@ -629,8 +632,8 @@ class DesignerEditor {
           }
         } finally {
           sampleController = null;
-          await send("sampling", { running: false });
           sampleRunning = false;
+          await send("sampling", { running: false });
         }
         return;
       }
@@ -1451,6 +1454,7 @@ class DesignerEditor {
       }
     });
     panel.onDidDispose(() => {
+      disposed = true;
       if (operation?.cancellable) operation.controller.abort();
       sampleController?.abort();
       queuedSample = null;

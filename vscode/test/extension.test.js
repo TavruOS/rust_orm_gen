@@ -1293,8 +1293,14 @@ test("editor disposal aborts its active read", async (t) => {
   const running = h.panel.handle({ type: "history" });
   const signal = await started.promise;
   h.panel.dispose();
+  const count = h.panel.messages.length;
   await running;
   assert.equal(signal.aborted, true);
+  assert.equal(
+    h.panel.messages.length,
+    count,
+    "disposed editors receive no late messages",
+  );
 });
 
 test("Apply and managed generation writes cannot be interrupted by Cancel", async (t) => {
@@ -1438,4 +1444,38 @@ test("Cargo checks reject loose-file contexts and preserve an existing task owne
   await h.panel.handle({ type: "cancel" });
   assert.equal(h.tasks.length, 0);
   assert.equal(terminated, false);
+});
+
+test("a row preview queued during the previous read's cleanup still runs", async (t) => {
+  const h = await harness(t);
+  await h.connect();
+  h.cli.sample = async () => ({
+    stdout: JSON.stringify({ columns: ["id"], rows: [["17"]] }),
+  });
+  const original = h.panel.webview.postMessage;
+  let next;
+  h.panel.webview.postMessage = async (message) => {
+    const result = await original(message);
+    if (message.type === "sampling" && !message.running && !next) {
+      next = h.panel.handle({
+        type: "sample",
+        table: "accounts",
+        version: h.panel.document.version,
+        requestId: 2,
+      });
+    }
+    return result;
+  };
+  await h.panel.handle({
+    type: "sample",
+    table: "accounts",
+    version: h.panel.document.version,
+    requestId: 1,
+  });
+  await next;
+  assert.equal(h.calls.filter((call) => call.args[0] === "sample").length, 2);
+  assert.equal(
+    h.panel.messages.findLast((message) => message.type === "data").requestId,
+    2,
+  );
 });
