@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Follow VS Code light, dark and high-contrast themes; retain keyboard focus through diagram edits and provide accessible controls and relationship navigation.
+- Cancel metadata reads, queries, record previews, Rust previews and native Cargo checks. Protect migration application and managed file writes once they begin.
+- Guide Rust generation through provider dependencies, exact module setup and explicitly confirmed native Cargo tasks with compiler output.
+
 - Retain known key referenceability differences in schema comparison and include declared primary keys in documentation exports.
 
 - Preserve original files when exporting to linked paths, reject stale CSV exports, and compare missing schemas and declared/imported constraints correctly.

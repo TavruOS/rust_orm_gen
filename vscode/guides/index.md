@@ -8,6 +8,7 @@ These guides track the current development source. Saved diagrams, query/compari
 | --- | --- |
 | [Install and save your first design](getting-started.md) | Install a VSIX, choose a provider, connect, arrange objects, save and reopen |
 | [Organize, query, compare and export](workbench.md) | Save multiple diagrams, run bounded SELECTs, compare schemas and export HTML/Markdown |
+| [Themes, cancellation and guided Rust generation](development-workflow.md) | Use editor themes and keyboard navigation, stop reads and compile generated Rust |
 | [Navigate a large schema](schema-navigation.md) | Search table/column names, focus relationships and select generation subsets |
 | [PostgreSQL: design, migrate and generate Rust](postgres-workflow.md) | Add a draft field/table, review SQL, apply, inspect history, preview and generate Rust |
 | [DuckDB, MariaDB and SQLite](relational-explorers.md) | Configure an official client and explore an existing relational catalog |

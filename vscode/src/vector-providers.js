@@ -93,6 +93,7 @@ async function json(http, base, route, headers, budget, body) {
     redirect: "error",
     signal: budget.signal,
   });
+  budget.signal.throwIfAborted();
   if (!response.ok)
     throw Error("Metadata inspection returned HTTP " + response.status + ".");
   if (!response.body) throw Error("Empty metadata response.");
@@ -103,6 +104,7 @@ async function json(http, base, route, headers, budget, body) {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      budget.signal.throwIfAborted();
       size += value.byteLength;
       budget.bytes += value.byteLength;
       if (
@@ -177,10 +179,15 @@ function milvusData(value) {
     );
   return value.data;
 }
-async function inspectVector(profile, schema, http, buildDocument) {
+async function inspectVector(profile, schema, http, buildDocument, signal) {
   const id = profile.provider;
   const base = origin(profile);
-  const budget = { bytes: 0, signal: AbortSignal.timeout(30000) };
+  const timeout = AbortSignal.timeout(30000);
+  const budget = {
+    bytes: 0,
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  };
+  budget.signal.throwIfAborted();
   const bearer = profile.token
     ? { Authorization: "Bearer " + profile.token }
     : {};

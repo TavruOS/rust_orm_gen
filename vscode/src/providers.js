@@ -408,34 +408,28 @@ async function inspect(
         schema,
         services.fetch || globalThis.fetch,
         documentFor,
+        services.signal,
       );
+    services.signal?.throwIfAborted();
+    const execute = async (binary, args, options) => {
+      services.signal?.throwIfAborted();
+      const result = await (services.exec || run)(binary, args, {
+        ...options,
+        signal: services.signal,
+      });
+      services.signal?.throwIfAborted();
+      return result;
+    };
     const client = clients[id] || (id === "sqlite" ? "sqlite3" : id);
     if (id === "duckdb")
-      return await duckdb(
-        profile,
-        schema,
-        client,
-        services.exec || run,
-        sampleTable,
-      );
+      return await duckdb(profile, schema, client, execute, sampleTable);
     if (id === "sqlite")
-      return await sqlite(
-        profile,
-        schema,
-        client,
-        services.exec || run,
-        sampleTable,
-      );
+      return await sqlite(profile, schema, client, execute, sampleTable);
     if (id === "mariadb")
-      return await mariadb(
-        profile,
-        schema,
-        client,
-        services.exec || run,
-        sampleTable,
-      );
+      return await mariadb(profile, schema, client, execute, sampleTable);
     throw Error("PostgreSQL inspection uses the bundled Rust CLI.");
   } catch (error) {
+    if (services.signal?.aborted) services.signal.throwIfAborted();
     if (error.code === "ENOENT")
       throw Error(
         "Install the official " +
@@ -529,6 +523,7 @@ async function sample(profile, schema, table, clients = {}, services = {}) {
       schema,
       table,
       services.fetch || globalThis.fetch,
+      services.signal,
     );
   return inspect(profile, schema, clients, services, table);
 }

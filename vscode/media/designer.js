@@ -16,6 +16,7 @@
   let live = false;
   let zoom = 1;
   let busy = true;
+  let restoreFocus = null;
   let version = 0;
   let pending = null;
   let editingColumn = null;
@@ -49,10 +50,26 @@
   function status(message, error = false) {
     $("status").textContent = message;
     $("status").className = error ? "error" : "";
+    $("status").setAttribute("role", error ? "alert" : "status");
   }
   function setBusy(value) {
+    if (value && !busy) {
+      const active = document.activeElement;
+      restoreFocus = active?.dataset.focusKey || active?.id || null;
+    }
     busy = value;
     $("controls").disabled = value;
+    if (!value) {
+      $("operation").hidden = true;
+      const target =
+        document.getElementById(restoreFocus) ||
+        [...document.querySelectorAll("[data-focus-key]")].find(
+          (el) => el.dataset.focusKey === restoreFocus,
+        );
+      if (target && !target.disabled && !target.closest("[hidden]"))
+        target.focus({ preventScroll: true });
+      restoreFocus = null;
+    }
     $("controls").setAttribute("aria-busy", String(value));
     $("controls").title = value
       ? "Wait for the current operation to finish."
@@ -487,6 +504,7 @@
   });
   $("query-csv").addEventListener("click", () => send("queryCsv"));
   function render() {
+    const focused = document.activeElement?.dataset.focusKey;
     const chosenDiagram = activeDiagram;
     $("diagram").replaceChildren(
       ...diagrams.map((diagram) => new Option(diagram.name, diagram.id)),
@@ -632,6 +650,8 @@
           send("edit", { doc, selection: [...checked], version });
         });
         const button = text("button", table.name);
+        button.dataset.focusKey = "explorer:" + table.name;
+        button.setAttribute("aria-pressed", String(selected === table.name));
         button.addEventListener("click", () => choose(table.name));
         row.append(checkbox, button, text("small", table.columns.length));
         if (activeDiagram !== "all") {
@@ -677,6 +697,9 @@
         ),
       );
       title.setAttribute("aria-label", "Select or drag " + table.name);
+      title.dataset.focusKey = "card:" + table.name;
+      title.setAttribute("aria-describedby", "diagram-help");
+      title.setAttribute("aria-pressed", String(selected === table.name));
       title.addEventListener("keydown", (event) => {
         if (busy) return;
         if (event.key === "Enter" || event.key === " ") {
@@ -769,6 +792,10 @@
     relations();
     inspector();
     renderChanges();
+    if (focused && !busy)
+      [...document.querySelectorAll("[data-focus-key]")]
+        .find((el) => el.dataset.focusKey === focused)
+        ?.focus({ preventScroll: true });
   }
   function renderChanges() {
     if (reviewedPlan && reviewedSignature !== signature(doc))
@@ -1069,6 +1096,7 @@
       row.append(info);
       if (table.draft || col.draft) {
         const edit = text("button", "Edit");
+        edit.setAttribute("aria-label", "Edit column " + col.name);
         edit.addEventListener("click", () => {
           if (busy) return;
           editingColumn = { table: table.name, name: col.name };
@@ -1271,9 +1299,28 @@
       "code",
       "query",
       "compare",
-    ])
+    ]) {
       $("view-" + view).setAttribute("aria-pressed", String(view === name));
+      $("view-" + view).setAttribute(
+        "aria-controls",
+        view === "design" ? "viewport" : view + "-view",
+      );
+    }
   }
+  $("data-cancel").addEventListener("click", () =>
+    api.postMessage({ type: "cancel-sample" }),
+  );
+  $("operation-cancel").addEventListener("click", () => {
+    api.postMessage({ type: "cancel" });
+    $("operation-cancel").disabled = true;
+    $("operation-label").textContent =
+      "Cancelling… waiting for the operation to stop.";
+  });
+  $("generate-code").addEventListener("click", () =>
+    send("generate", { crud: $("include-crud").checked }),
+  );
+  $("setup-code").addEventListener("click", () => send("setup-code"));
+  $("check-project").addEventListener("click", () => send("check-project"));
   $("view-code").addEventListener("click", () => showView("code"));
   $("include-crud").addEventListener("change", () => {
     codeFiles = [];
@@ -1464,7 +1511,11 @@
       head.replaceChildren();
       body.replaceChildren();
       const row = document.createElement("tr");
-      for (const name of message.data.columns) row.append(text("th", name));
+      for (const name of message.data.columns) {
+        const heading = text("th", name);
+        heading.scope = "col";
+        row.append(heading);
+      }
       head.append(row);
       for (const values of message.data.rows) {
         const row = document.createElement("tr");
@@ -1488,6 +1539,8 @@
       $("query-csv").disabled = false;
       showView("query");
       $("query-grid").scrollIntoView({ block: "nearest" });
+    } else if (message.type === "sampling") {
+      $("data-cancel").hidden = !message.running;
     } else if (message.type === "data") {
       if (
         message.requestId !== sampleRequest ||
@@ -1539,6 +1592,13 @@
       $("open-code").disabled = !codeFiles.length;
       $("code-output").textContent = codeFiles[0]?.contents || "No Rust files.";
       showView("code");
+    } else if (message.type === "generated") {
+      $("generation-result").textContent =
+        "Generated into " +
+        message.output +
+        ". Next: open the setup guide, then check your Cargo project.";
+      $("setup-code").disabled = false;
+      showView("code");
     } else if (message.type === "history") {
       $("history-list").replaceChildren();
       if (!message.history.length)
@@ -1558,8 +1618,13 @@
       status(message.text, message.type === "error");
       if (message.type === "error" && activeView === "query")
         $("query-note").textContent = message.text;
-    } else if (message.type === "busy") setBusy(true);
-    else if (message.type === "idle") {
+    } else if (message.type === "busy") {
+      setBusy(true);
+      $("operation").hidden = !message.label;
+      $("operation-label").textContent = message.label || "Working…";
+      $("operation-cancel").hidden = !message.cancellable;
+      $("operation-cancel").disabled = false;
+    } else if (message.type === "idle") {
       setBusy(false);
       if ($("status").textContent.startsWith("Working…")) status("Ready.");
     }

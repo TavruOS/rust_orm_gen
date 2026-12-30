@@ -31,15 +31,18 @@ function grid(records, note) {
       " Up to 10 records; at most 100 columns; cells capped at 1,000 characters. Embedding columns are hidden.",
   };
 }
-async function sampleVector(profile, schema, table, http) {
+async function sampleVector(profile, schema, table, http, signal) {
   const base = origin(profile),
     id = profile.provider;
   const budget = {
     bytes: 0,
     maxResponse: 1024 * 1024,
     lossless: true,
-    signal: AbortSignal.timeout(15000),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
+      : AbortSignal.timeout(15000),
   };
+  budget.signal.throwIfAborted();
   let headers = profile.token
     ? { Authorization: "Bearer " + profile.token }
     : {};

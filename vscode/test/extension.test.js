@@ -1199,3 +1199,243 @@ test("comparison with a missing live schema reports missing tables", async (t) =
     ),
   );
 });
+
+test("cancelling a query waits for cleanup, discards late results and permits retry", async (t) => {
+  const h = await harness(t);
+  await h.connect();
+  const started = defer(),
+    finished = defer();
+  let requestFile;
+  h.cli.query = async ({ args, options }) => {
+    requestFile = args[2];
+    started.resolve(options.signal);
+    await finished.promise;
+    return { stdout: JSON.stringify({ columns: ["id"], rows: [["late"]] }) };
+  };
+  const message = {
+    type: "query",
+    request: {
+      schema: "public",
+      table: "accounts",
+      columns: ["id"],
+      limit: 1,
+      descending: false,
+    },
+  };
+  const running = h.panel.handle(message);
+  const signal = await started.promise;
+  await h.panel.handle({ type: "cancel" });
+  assert.equal(signal.aborted, true);
+  await h.panel.handle({ type: "save" });
+  errorMatches(h.panel, /Another operation/);
+  finished.resolve();
+  await running;
+  await assert.rejects(fs.access(requestFile));
+  assert.equal(
+    h.panel.messages.some((m) => m.type === "query"),
+    false,
+  );
+  assert.match(
+    h.panel.messages.findLast((m) => m.type === "status").text,
+    /cancelled/,
+  );
+  assert.equal(h.panel.messages.at(-1).type, "idle");
+  h.cli.query = async () => ({
+    stdout: JSON.stringify({ columns: ["id"], rows: [["fresh"]] }),
+  });
+  await h.panel.handle(message);
+  assert.equal(
+    h.panel.messages.findLast((m) => m.type === "query").data.rows[0][0],
+    "fresh",
+  );
+});
+
+test("cancelled provider refresh preserves the document even when an adapter returns late", async (t) => {
+  const P = require("../src/providers"),
+    original = P.inspect;
+  t.after(() => {
+    P.inspect = original;
+  });
+  const h = await harness(t, D.createDesign("main", false, "sqlite"));
+  const started = defer(),
+    finished = defer();
+  P.inspect = async (_profile, _schema, _clients, services) => {
+    started.resolve(services.signal);
+    await finished.promise;
+    return P.documentFor("sqlite", "main", [{ kind: "table", name: "late" }]);
+  };
+  const before = h.panel.document.getText();
+  h.folders.push([h.uri(path.join(h.root, "demo.sqlite"))]);
+  const running = h.panel.handle({ type: "connect" });
+  const signal = await started.promise;
+  await h.panel.handle({ type: "cancel" });
+  finished.resolve();
+  await running;
+  assert.equal(signal.aborted, true);
+  assert.equal(h.panel.document.getText(), before);
+  assert.equal(
+    h.panel.messages.findLast((m) => m.type === "document").live,
+    false,
+  );
+});
+
+test("editor disposal aborts its active read", async (t) => {
+  const h = await harness(t);
+  await h.connect();
+  const started = defer();
+  h.cli.history = async ({ options }) => {
+    started.resolve(options.signal);
+    await new Promise((resolve) =>
+      options.signal.addEventListener("abort", resolve, { once: true }),
+    );
+    options.signal.throwIfAborted();
+  };
+  const running = h.panel.handle({ type: "history" });
+  const signal = await started.promise;
+  h.panel.dispose();
+  await running;
+  assert.equal(signal.aborted, true);
+});
+
+test("Apply and managed generation writes cannot be interrupted by Cancel", async (t) => {
+  const h = await planned(t);
+  const started = defer(),
+    finished = defer();
+  h.warnings.push("Apply migration");
+  h.cli.apply = async ({ options }) => {
+    assert.equal(options.signal, undefined);
+    started.resolve();
+    await finished.promise;
+    return {
+      stdout: JSON.stringify({ status: "applied", snapshot: applied() }),
+    };
+  };
+  const running = h.panel.handle({ type: "apply" });
+  await started.promise;
+  assert.equal(
+    h.panel.messages.findLast((m) => m.type === "busy").cancellable,
+    false,
+  );
+  await h.panel.handle({ type: "cancel" });
+  finished.resolve();
+  await running;
+  assert.equal(h.panel.read().pendingMigration, null);
+  const output = path.join(h.root, "src/db");
+  h.folders.push([h.uri(output)]);
+  h.picks.push("Generate safely (preserve changed files)");
+  h.cli.generate = async ({ options }) => {
+    assert.equal(options.signal, undefined);
+    await h.panel.handle({ type: "cancel" });
+    return { stdout: "Generated Rust" };
+  };
+  await h.panel.handle({ type: "generate" });
+  assert.equal(
+    h.panel.messages.findLast((m) => m.type === "generated").output,
+    output,
+  );
+  await h.panel.handle({ type: "setup-code" });
+  assert.match(h.preview, /tokio-postgres/);
+  assert.match(h.preview, /No rust_orm_gen runtime dependency/);
+  assert.ok(!h.preview.includes("private@localhost"));
+});
+
+test("Cargo checks require consent, use a native task and support cancellation and retry", async (t) => {
+  const h = await harness(t);
+  const manifest = path.join(h.root, "Cargo.toml");
+  await fs.writeFile(manifest, '[package]\nname="fixture"\nversion="0.0.0"\n');
+  h.folders.push([h.uri(manifest)]);
+  await h.panel.handle({ type: "check-project" });
+  assert.equal(h.tasks.length, 0, "declining consent must not execute Cargo");
+  const started = defer();
+  h.onTask = started.resolve;
+  h.folders.push([h.uri(manifest)]);
+  h.warnings.push("Run Cargo check");
+  const running = h.panel.handle({ type: "check-project" });
+  const execution = await started.promise;
+  await tick();
+  assert.equal(execution.task.execution.process, "cargo");
+  assert.deepEqual(Array.from(execution.task.execution.args), [
+    "check",
+    "--all-targets",
+    "--manifest-path",
+    manifest,
+  ]);
+  assert.equal(execution.task.execution.options.env.DATABASE_URL, "");
+  await h.panel.handle({ type: "cancel" });
+  await running;
+  assert.equal(execution.terminated, true);
+  assert.match(
+    h.panel.messages.findLast((m) => m.type === "status").text,
+    /cancelled/,
+  );
+  h.onTask = (task) => queueMicrotask(() => h.finishTask(task, 1));
+  h.folders.push([h.uri(manifest)]);
+  h.warnings.push("Run Cargo check");
+  await h.panel.handle({ type: "check-project" });
+  errorMatches(h.panel, /Cargo check failed/);
+  h.onTask = (task) => queueMicrotask(() => h.finishTask(task, 0));
+  h.folders.push([h.uri(manifest)]);
+  h.warnings.push("Run Cargo check");
+  await h.panel.handle({ type: "check-project" });
+  assert.match(
+    h.panel.messages.findLast((m) => m.type === "status").text,
+    /Cargo check passed/,
+  );
+  h.vscode.workspace.isTrusted = false;
+  const count = h.tasks.length;
+  await h.panel.handle({ type: "check-project" });
+  errorMatches(h.panel, /Workspace trust/);
+  assert.equal(h.tasks.length, count);
+});
+
+test("Cargo checking waits for task cleanup and preserves the process exit code", async (t) => {
+  const h = await harness(t);
+  const manifest = path.join(h.root, "Cargo.toml");
+  await fs.writeFile(manifest, '[package]\nname="fixture"\nversion="0.0.0"\n');
+  const started = defer();
+  h.onTask = started.resolve;
+  h.folders.push([h.uri(manifest)]);
+  h.warnings.push("Run Cargo check");
+  const running = h.panel.handle({ type: "check-project" });
+  const execution = await started.promise;
+  await tick();
+  h.endTaskProcess(execution, 0);
+  await tick();
+  assert.equal(h.panel.messages.at(-1).type, "busy");
+  h.endTask(execution);
+  await running;
+  assert.match(
+    h.panel.messages.findLast((m) => m.type === "status").text,
+    /Cargo check passed/,
+  );
+});
+
+test("Cargo checks reject loose-file contexts and preserve an existing task owned by another editor", async (t) => {
+  const h = await harness(t);
+  const manifest = path.join(h.root, "Cargo.toml");
+  await fs.writeFile(manifest, '[package]\nname="fixture"\nversion="0.0.0"\n');
+  const folders = h.vscode.workspace.workspaceFolders;
+  h.vscode.workspace.workspaceFolders = [];
+  h.folders.push([h.uri(manifest)]);
+  h.warnings.push("Run Cargo check");
+  await h.panel.handle({ type: "check-project" });
+  errorMatches(h.panel, /Open your Cargo project folder/);
+  assert.equal(h.tasks.length, 0);
+  h.vscode.workspace.workspaceFolders = folders;
+  let terminated = false;
+  h.vscode.tasks.taskExecutions = [
+    {
+      task: { source: "Rust ORM", execution: { args: [manifest] } },
+      terminate: () => {
+        terminated = true;
+      },
+    },
+  ];
+  h.folders.push([h.uri(manifest)]);
+  h.warnings.push("Run Cargo check");
+  await h.panel.handle({ type: "check-project" });
+  errorMatches(h.panel, /already running/);
+  await h.panel.handle({ type: "cancel" });
+  assert.equal(h.tasks.length, 0);
+  assert.equal(terminated, false);
+});

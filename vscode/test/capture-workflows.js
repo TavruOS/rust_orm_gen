@@ -31,8 +31,8 @@ const assets = {
 };
 const shots = [];
 let browser, origin;
-async function snapshot(page, name, evidence) {
-  if (await page.locator("#controls").count())
+async function snapshot(page, name, evidence, busy = false) {
+  if (!busy && (await page.locator("#controls").count()))
     await page
       .locator('#controls[aria-busy="false"]')
       .waitFor({ timeout: 180000 });
@@ -387,6 +387,96 @@ async function postgres() {
       .first()
       .evaluate((node) => (node.open = true));
     await snapshot(page, "postgres-design", evidence);
+    for (const [name, theme, background, foreground, panel] of [
+      ["theme-light", "vscode-light", "#ffffff", "#202020", "#f3f3f3"],
+      [
+        "theme-high-contrast",
+        "vscode-high-contrast",
+        "#000000",
+        "#ffffff",
+        "#000000",
+      ],
+    ]) {
+      await page.evaluate(
+        ({ theme, background, foreground, panel }) => {
+          document.body.className = theme;
+          const tokens = {
+            "editor-background": background,
+            "editor-foreground": foreground,
+            "sideBar-background": panel,
+            "editorWidget-background": panel,
+            "sideBarSectionHeader-background": panel,
+            "button-secondaryBackground": panel,
+            "button-secondaryForeground": foreground,
+            "button-secondaryHoverBackground":
+              theme === "vscode-light" ? "#e2e2e2" : panel,
+            "editorWarning-foreground":
+              theme === "vscode-light" ? "#795e26" : foreground,
+            "input-placeholderForeground":
+              theme === "vscode-light" ? "#666666" : foreground,
+            "textPreformat-foreground": foreground,
+            "widget-border": theme === "vscode-light" ? "#b0b0b0" : foreground,
+            "charts-blue": theme === "vscode-light" ? "#0066aa" : "#75beff",
+            "input-background": background,
+            "input-foreground": foreground,
+            descriptionForeground: foreground,
+            contrastBorder: foreground,
+            focusBorder: "#007acc",
+            "textLink-foreground":
+              theme === "vscode-light" ? "#0066aa" : "#75beff",
+            "button-background": "#0066aa",
+            "button-foreground": "#ffffff",
+            "list-activeSelectionBackground": "#0066aa",
+            "list-activeSelectionForeground": "#ffffff",
+          };
+          for (const [key, value] of Object.entries(tokens))
+            document.documentElement.style.setProperty(
+              "--vscode-" + key,
+              value,
+            );
+        },
+        { theme, background, foreground, panel },
+      );
+      await page.waitForTimeout(160);
+      await snapshot(
+        page,
+        name,
+        evidence +
+          "; host theme tokens supplied to the actual webview; native theme settings UI is not pictured",
+      );
+    }
+    await page.evaluate(() => {
+      document.body.className = "";
+      document.documentElement.removeAttribute("style");
+    });
+    let release, notify;
+    const paused = new Promise((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise((resolve) => {
+      notify = resolve;
+    });
+    h.cli.inspect = async (call) => {
+      notify();
+      await paused;
+      call.options.signal.throwIfAborted();
+      return real(call);
+    };
+    const refreshing = h.panel.handle({ type: "refresh" });
+    await started;
+    await page.locator("#operation-cancel").waitFor();
+    await snapshot(
+      page,
+      "operation-cancel",
+      evidence +
+        "; a controlled paused catalog read demonstrates the actual cancellation UI",
+      true,
+    );
+    await h.panel.handle({ type: "cancel" });
+    release();
+    await refreshing;
+    h.cli.inspect = real;
+
     await review("Add optional customer phone");
     await snapshot(page, "postgres-changes", evidence);
     h.warnings.push("Apply migration");
@@ -531,6 +621,12 @@ async function postgres() {
       await click("generate");
     };
     await generate("Generate safely (preserve changed files)");
+    await snapshot(
+      page,
+      "rust-workflow",
+      evidence +
+        "; actual successful Rust generation with setup and Cargo-check actions enabled",
+    );
     await click("view-design");
     assert.ok(
       (
@@ -691,7 +787,7 @@ async function main() {
           "Live disposable authenticated Milvus 3.0.8 container; actual metadata, record preview and generated Rust",
         ),
     });
-    assert.equal(shots.length, 35);
+    assert.equal(shots.length, 39);
     const sourceHashes = {};
     for (const file of [
       "vscode/media/designer.html",
@@ -702,6 +798,8 @@ async function main() {
       "vscode/src/design-document.js",
       "vscode/src/schema-tools.js",
       "vscode/src/query-builder.js",
+      "vscode/src/rust-setup.js",
+      "vscode/src/cargo-check.js",
       "src/main.rs",
       "vscode/src/providers.js",
       "vscode/src/vector-providers.js",

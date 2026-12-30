@@ -462,7 +462,7 @@ test("draft renames retain references and history renders identifiers safely", a
   await page
     .locator(".field-row")
     .filter({ has: page.locator("strong", { hasText: /^customer_id$/ }) })
-    .getByRole("button", { name: "Edit", exact: true })
+    .getByRole("button", { name: /^Edit column / })
     .click();
   await page.locator("#column-name").fill("client_id");
   await page.getByRole("button", { name: "Save column", exact: true }).click();
@@ -594,7 +594,7 @@ test("failed field edits retain the edit form and Cancel never changes the schem
   await page
     .locator(".field-row")
     .first()
-    .getByRole("button", { name: "Edit", exact: true })
+    .getByRole("button", { name: /^Edit column / })
     .click();
   await page.locator("#column-name").fill("name");
   await page.getByRole("button", { name: "Save column", exact: true }).click();
@@ -962,4 +962,180 @@ test("comparison safely filters differences and invalidates after schema edits",
   });
   await expect(page.locator("#compare-results details")).toHaveCount(0);
   await expect(page.locator("#compare-export")).toBeDisabled();
+});
+
+for (const theme of [
+  {
+    name: "vscode-light",
+    background: "#ffffff",
+    foreground: "#202020",
+    panel: "#f3f3f3",
+  },
+  {
+    name: "vscode-dark",
+    background: "#181818",
+    foreground: "#eeeeee",
+    panel: "#252525",
+  },
+  {
+    name: "vscode-high-contrast",
+    background: "#000000",
+    foreground: "#ffffff",
+    panel: "#000000",
+  },
+  {
+    name: "vscode-high-contrast-light",
+    background: "#ffffff",
+    foreground: "#000000",
+    panel: "#ffffff",
+  },
+]) {
+  test(`${theme.name} follows host tokens and keeps diagram controls readable`, async ({
+    page,
+  }) => {
+    await page.evaluate((theme) => {
+      document.body.className = theme.name;
+      const tokens = {
+        "editor-background": theme.background,
+        "editor-foreground": theme.foreground,
+        "editorWidget-background": theme.panel,
+        "sideBar-background": theme.panel,
+        "sideBarSectionHeader-background": theme.panel,
+        "button-secondaryBackground": theme.panel,
+        "button-secondaryForeground": theme.foreground,
+        "input-background": theme.background,
+        "input-foreground": theme.foreground,
+        descriptionForeground: theme.foreground,
+        focusBorder: "#007acc",
+        contrastBorder: theme.foreground,
+      };
+      for (const [name, value] of Object.entries(tokens))
+        document.documentElement.style.setProperty("--vscode-" + name, value);
+    }, theme);
+    const expected = await page.evaluate(({ foreground, panel }) => {
+      const el = document.createElement("span");
+      document.body.append(el);
+      el.style.color = foreground;
+      el.style.backgroundColor = panel;
+      const result = {
+        color: getComputedStyle(el).color,
+        background: getComputedStyle(el).backgroundColor,
+      };
+      el.remove();
+      return result;
+    }, theme);
+    await expect(page.locator(".card-title").first()).toHaveCSS(
+      "color",
+      expected.color,
+    );
+    await expect(page.locator(".card-title").first()).toHaveCSS(
+      "background-color",
+      expected.background,
+    );
+    await expect(page.locator("#filter")).toHaveCSS("color", expected.color);
+    if (theme.name.includes("high-contrast"))
+      await expect(page.locator(".table-card").first()).toHaveCSS(
+        "border-top-width",
+        "2px",
+      );
+  });
+}
+
+test("keyboard users retain card focus after edits and can read relationships without the diagram", async ({
+  page,
+}) => {
+  const title = page.locator('[data-table="customers"] .card-title');
+  await title.focus();
+  await expect(title).toHaveAttribute("aria-describedby", "diagram-help");
+  const before = await page.evaluate(() => window.design.tables[0].position.x);
+  await title.press("ArrowRight");
+  await expect(title).toBeFocused();
+  expect(await page.evaluate(() => window.design.tables[0].position.x)).toBe(
+    before + 20,
+  );
+  await title.press("Enter");
+  await expect(title).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#relationships summary").first().click();
+  await expect(page.locator("#relationships")).toContainText("orders");
+  await expect(page.locator("#relations")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  await page.locator(".skip-link").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#designer-title")).toBeFocused();
+});
+
+test("Cancel remains available while the designer is busy and protected writes explain their phase", async ({
+  page,
+}) => {
+  await page.evaluate(() =>
+    window.postMessage(
+      { type: "busy", label: "Running read-only query…", cancellable: true },
+      "*",
+    ),
+  );
+  await expect(page.locator("#controls")).toHaveAttribute("aria-busy", "true");
+  await expect(page.locator("#connect")).toBeDisabled();
+  await expect(page.locator("#operation-cancel")).toBeEnabled();
+  await page.locator("#operation-cancel").click();
+  expect(
+    await page.evaluate(() => window.sent.some((m) => m.type === "cancel")),
+  ).toBe(true);
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        type: "busy",
+        label: "Writing managed Rust files; wait for completion.",
+        cancellable: false,
+      },
+      "*",
+    ),
+  );
+  await expect(page.locator("#operation-cancel")).toBeHidden();
+  await expect(page.locator("#operation-label")).toContainText(
+    "wait for completion",
+  );
+  await page.evaluate(() => window.postMessage({ type: "idle" }, "*"));
+  await expect(page.locator("#operation")).toBeHidden();
+});
+
+test("Rust generation guidance exposes setup and Cargo checking after generation", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Rust preview", exact: true }).click();
+  await expect(page.locator(".generation-steps")).toContainText(
+    "Cargo project",
+  );
+  await expect(page.locator("#setup-code")).toBeDisabled();
+  await page.evaluate(() =>
+    window.postMessage({ type: "generated", output: "/project/src/db" }, "*"),
+  );
+  await expect(page.locator("#generation-result")).toContainText(
+    "/project/src/db",
+  );
+  await page.locator("#setup-code").click();
+  await page.locator("#check-project").click();
+  expect(
+    await page.evaluate(() =>
+      window.sent
+        .filter((m) => ["setup-code", "check-project"].includes(m.type))
+        .map((m) => m.type),
+    ),
+  ).toEqual(["setup-code", "check-project"]);
+});
+
+test("editor font size and narrow panes retain readable controls and reachable inspector", async ({
+  page,
+}) => {
+  await page.evaluate(() =>
+    document.documentElement.style.setProperty("--vscode-font-size", "18px"),
+  );
+  await expect(page.locator("#connect")).toHaveCSS("font-size", "18px");
+  await page.setViewportSize({ width: 750, height: 950 });
+  const explorer = await page.locator(".explorer").boundingBox();
+  const workspace = await page.locator(".workspace").boundingBox();
+  expect(workspace.y).toBeGreaterThanOrEqual(explorer.y + explorer.height - 1);
+  await page.locator("#column-name").scrollIntoViewIfNeeded();
+  await expect(page.locator("#column-name")).toBeInViewport();
 });

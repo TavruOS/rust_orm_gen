@@ -162,6 +162,21 @@ async function harness(t, initial = D.createDesign("public")) {
     h.panel = panel;
     return panel;
   }
+  const taskProcessListeners = new Set(),
+    taskEndListeners = new Set();
+  h.tasks = [];
+  h.endTaskProcess = (execution, exitCode) => {
+    for (const listener of taskProcessListeners)
+      listener({ execution, exitCode });
+  };
+  h.endTask = (execution) => {
+    execution.finished = true;
+    for (const listener of taskEndListeners) listener({ execution });
+  };
+  h.finishTask = (execution, exitCode = 0) => {
+    h.endTaskProcess(execution, exitCode);
+    h.endTask(execution);
+  };
   const vscode = {
     Uri: {
       file: (file) => uri(file),
@@ -186,6 +201,48 @@ async function harness(t, initial = D.createDesign("public")) {
       }
     },
     ViewColumn: { One: 1, Beside: 2 },
+    TaskScope: { Workspace: 2, Global: 1 },
+    TaskRevealKind: { Always: 1 },
+    TaskPanelKind: { Dedicated: 2 },
+    Task: class {
+      constructor(definition, scope, name, source, execution, problemMatchers) {
+        Object.assign(this, {
+          definition,
+          scope,
+          name,
+          source,
+          execution,
+          problemMatchers,
+        });
+      }
+    },
+    ProcessExecution: class {
+      constructor(process, args, options) {
+        Object.assign(this, { process, args, options });
+      }
+    },
+    tasks: {
+      onDidEndTaskProcess: (listener) => {
+        taskProcessListeners.add(listener);
+        return { dispose: () => taskProcessListeners.delete(listener) };
+      },
+      onDidEndTask: (listener) => {
+        taskEndListeners.add(listener);
+        return { dispose: () => taskEndListeners.delete(listener) };
+      },
+      executeTask: async (task) => {
+        const execution = {
+          task,
+          terminate: () => {
+            execution.terminated = true;
+            h.finishTask(execution, undefined);
+          },
+        };
+        h.tasks.push(execution);
+        h.onTask?.(execution);
+        return execution;
+      },
+    },
     workspace: {
       isTrusted: true,
       workspaceFolders: [{ uri: uri(root) }],
@@ -321,6 +378,7 @@ async function harness(t, initial = D.createDesign("public")) {
     },
   };
   const sandbox = {
+    AbortController,
     process,
     module: { exports: {} },
     structuredClone,
