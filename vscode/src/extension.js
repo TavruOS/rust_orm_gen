@@ -685,6 +685,8 @@ class DesignerEditor {
           }
           case "query": {
             queryResult = null;
+            if (!vscode.workspace.isTrusted)
+              throw Error("Workspace trust is required.");
             if (P.provider(wrapper.provider).kind !== "relational")
               throw Error("SQL queries require a relational database.");
             const request = Q.validate(wrapper.design, message.request);
