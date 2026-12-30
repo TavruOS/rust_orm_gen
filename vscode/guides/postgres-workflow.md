@@ -36,7 +36,7 @@ For a new schema, create a new design using an unused schema name (or choose **E
 
 1. Open **Changes** to see pending additions before SQL is generated.
 2. Click **Review migration** and enter a description such as “Add customer phone.”
-3. Inspect the operation list and the read-only SQL document opened beside the diagram. For this example the addition should be:
+3. Check the review summary: database/server/schema, description, migration ID, checksum and saved/preview state. Inspect before/after column details and lock notes. Search **Find a table, column or SQL operation…** to narrow the operation list; filtering does not remove operations from the saved migration. The exact read-only SQL also opens beside the diagram. For this example the addition should be:
 
    ```sql
    ALTER TABLE "codegen_demo"."customers" ADD COLUMN "phone" text;

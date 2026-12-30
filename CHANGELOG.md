@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+- Retain known key referenceability differences in schema comparison and include declared primary keys in documentation exports.
+
+- Preserve original files when exporting to linked paths, reject stale CSV exports, and compare missing schemas and declared/imported constraints correctly.
+
+- Add saved diagrams with independent membership/layout, bounded relational SELECT tools and CSV results, directional schema comparison, and offline HTML/Markdown documentation exports.
+
+- Search table and column names across the explorer and diagram, focus direct relationships, arrange/fit visible objects and select generation matches.
+- Show migration target/checksum/recovery details, before/after column definitions, lock notes and searchable exact SQL.
+- Qualify authenticated Milvus 3.0.8 inspection, data previews and actual generated Rust CRUD; prepare explicit read-only hosted Pinecone/Zilliz qualification commands and a manual workflow.
+
 ## 0.5.0
 
 - Fix DuckDB catalog discovery when a schema contains views; base-table previews and generation remain available, and view-only schemas open with an empty table list.

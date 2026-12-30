@@ -50,6 +50,13 @@ exports.run = async () => {
     );
     const wrapper = D.parseDocument(document.getText());
     wrapper.design.tables[0].position = { x: 120, y: 80 };
+    wrapper.diagrams.push({
+      id: "billing",
+      name: "Billing",
+      tables: ["customers"],
+      positions: { customers: { x: 120, y: 80 } },
+    });
+    wrapper.activeDiagram = "billing";
     const edit = new vscode.WorkspaceEdit();
     edit.replace(
       uri,
@@ -69,6 +76,10 @@ exports.run = async () => {
         .position,
       { x: 120, y: 80 },
     );
+    assert.equal(
+      D.parseDocument(await fs.readFile(uri.fsPath, "utf8")).activeDiagram,
+      "billing",
+    );
     panel.dispose();
     await vscode.commands.executeCommand("vscode.openWith", uri, VIEW);
     assert.deepEqual(
@@ -81,9 +92,28 @@ exports.run = async () => {
       (await vscode.commands.getCommands()).includes("rustOrmDesigner.help"),
     );
     await vscode.commands.executeCommand("rustOrmDesigner.help");
-    const markdownPreview = () => vscode.window.tabGroups.all.flatMap(group => group.tabs).some(tab => String(tab.input?.viewType || "").toLowerCase().includes("markdown"));
-    for (let attempt=0;attempt<50 && !markdownPreview();attempt++) await new Promise(resolve=>setTimeout(resolve,100));
-    assert.ok(markdownPreview(), "bundled Markdown guide preview opens: " + JSON.stringify(vscode.window.tabGroups.all.flatMap(group=>group.tabs).map(tab=>({label:tab.label,viewType:tab.input?.viewType}))));
+    const markdownPreview = () =>
+      vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .some((tab) =>
+          String(tab.input?.viewType || "")
+            .toLowerCase()
+            .includes("markdown"),
+        );
+    for (let attempt = 0; attempt < 50 && !markdownPreview(); attempt++)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(
+      markdownPreview(),
+      "bundled Markdown guide preview opens: " +
+        JSON.stringify(
+          vscode.window.tabGroups.all
+            .flatMap((group) => group.tabs)
+            .map((tab) => ({
+              label: tab.label,
+              viewType: tab.input?.viewType,
+            })),
+        ),
+    );
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   } finally {
     DesignerEditor.prototype.resolveCustomTextEditor = original;

@@ -8,6 +8,7 @@ const HELP: &str =
 USAGE:
   rust_orm_gen generate [OPTIONS]
   rust_orm_gen sample --schema NAME --table NAME [CONNECTION OPTIONS]
+  rust_orm_gen query --request FILE [CONNECTION OPTIONS]
   rust_orm_gen models --request FILE [--crud] [--preview | --output DIR [--check | --force]]
   rust_orm_gen inspect [CONNECTION OPTIONS] [--allow-missing]  Print schema JSON
   rust_orm_gen plan --request FILE [CONNECTION OPTIONS]
@@ -158,7 +159,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
-        "plan" | "apply" | "history" => {
+        "plan" | "apply" | "history" | "query" => {
             let mut flags = std::collections::BTreeMap::new();
             let mut iter = args[1..].iter();
             while let Some(flag) = iter.next() {
@@ -184,7 +185,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             let allowed = match args[0].as_str() {
-                "plan" => vec!["--request"],
+                "plan" | "query" => vec!["--request"],
                 "apply" => vec!["--plan", "--expected-checksum"],
                 _ if flags.contains_key("--plan") || flags.contains_key("--expected-checksum") => {
                     vec!["--plan", "--expected-checksum"]
@@ -225,6 +226,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(bytes)
             };
             let result = match args[0].as_str() {
+                "query" => {
+                    rust_orm_gen::designer::query(
+                        &mut client,
+                        serde_json::from_slice(&read(required("--request")?)?)?,
+                    )
+                    .await?
+                }
                 "plan" => serde_json::to_value(
                     rust_orm_gen::design_migrations::plan(
                         &mut client,

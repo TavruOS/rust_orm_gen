@@ -77,7 +77,7 @@ async function main() {
   );
   assert.equal(
     manifest.shots.length,
-    30,
+    35,
     "all workflow captures must be present",
   );
   for (const shot of manifest.shots) {

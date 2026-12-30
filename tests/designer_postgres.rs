@@ -143,3 +143,74 @@ async fn data_preview_is_bounded_ordered_quoted_and_distinct_from_catalog() {
     drop(client);
     task.await.unwrap().unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL"]
+async fn bounded_query_filters_sorts_and_rejects_untrusted_identifiers() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    let task = tokio::spawn(connection);
+    client.batch_execute("CREATE SCHEMA query_fixture; CREATE TABLE query_fixture.items(id bigint PRIMARY KEY, note text); INSERT INTO query_fixture.items SELECT n,'preview' FROM generate_series(1,15) n;").await.unwrap();
+    let base = serde_json::json!({"schema":"query_fixture","table":"items","columns":["id","note"],"limit":3,"orderBy":"id","descending":true,"filter":{"column":"note","operator":"contains","value":"preview"}});
+    let result =
+        rust_orm_gen::designer::query(&mut client, serde_json::from_value(base.clone()).unwrap())
+            .await
+            .unwrap();
+    assert_eq!(result["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(result["rows"][0][0], "15");
+    let mut injection = base.clone();
+    injection["filter"]["value"] = serde_json::json!("' OR 1=1; --");
+    assert!(
+        rust_orm_gen::designer::query(&mut client, serde_json::from_value(injection).unwrap())
+            .await
+            .unwrap()["rows"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    for patch in [
+        serde_json::json!({"columns":["note; DROP TABLE items"]}),
+        serde_json::json!({"limit":101}),
+        serde_json::json!({"filter":{"column":"note","operator":"DELETE","value":""}}),
+    ] {
+        let mut request = base.clone();
+        for (key, value) in patch.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        assert!(rust_orm_gen::designer::query(
+            &mut client,
+            serde_json::from_value(request).unwrap()
+        )
+        .await
+        .is_err());
+    }
+    let file = std::env::temp_dir().join(format!("orm-query-test-{}.json", std::process::id()));
+    std::fs::write(&file, serde_json::to_vec(&base).unwrap()).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rust_orm_gen"))
+        .args(["query", "--request", file.to_str().unwrap()])
+        .env("DATABASE_URL", &url)
+        .output()
+        .unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["rows"][0][0],
+        "15"
+    );
+    assert_eq!(
+        client
+            .query_one("SELECT count(*) FROM query_fixture.items", &[])
+            .await
+            .unwrap()
+            .get::<_, i64>(0),
+        15
+    );
+    drop(client);
+    task.await.unwrap().unwrap();
+}

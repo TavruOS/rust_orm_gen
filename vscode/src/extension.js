@@ -8,6 +8,8 @@ const path = require("node:path");
 const os = require("node:os");
 const D = require("./design-document");
 const P = require("./providers");
+const S = require("./schema-tools");
+const Q = require("./query-builder");
 const { cliPath } = require("./cli");
 const exec = promisify(execFile);
 const VIEW = "rustOrmDesigner.design";
@@ -29,6 +31,18 @@ const normalizedTables = (tables) =>
       })),
     })),
   );
+
+async function writeExport(file, contents) {
+  const temp = await fs.mkdtemp(path.join(path.dirname(file), ".orm-export-"));
+  try {
+    const staged = path.join(temp, "document");
+    await fs.writeFile(staged, contents, { mode: 0o600, flag: "wx" });
+    // Replace the selected entry, never truncate a linked file's target.
+    await fs.rename(staged, file);
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true });
+  }
+}
 
 class DesignerEditor {
   constructor(context) {
@@ -333,6 +347,8 @@ class DesignerEditor {
       await update(read());
     let busy = false;
     let sourceFiles = new Map();
+    let queryResult = null;
+    let comparisonReport = null;
     const connection = (wrapper) => {
       const result = this.sessions.get(wrapper.connectionProfileId);
       if (!result)
@@ -377,6 +393,8 @@ class DesignerEditor {
         catalogAt: active?.catalogAt || null,
         provider: wrapper.provider || "postgres",
         capabilities: P.provider(wrapper.provider),
+        diagrams: wrapper.diagrams,
+        activeDiagram: wrapper.activeDiagram,
       });
     };
     const inspect = async (wrapper, active) => {
@@ -580,6 +598,10 @@ class DesignerEditor {
         switch (message.type) {
           case "edit": {
             const next = D.updateDesign(wrapper, message.doc);
+            if (message.diagrams !== undefined)
+              next.diagrams = message.diagrams;
+            if (message.activeDiagram !== undefined)
+              next.activeDiagram = message.activeDiagram;
             if (message.selection) next.generation.tables = message.selection;
             if (
               normalizedTables(wrapper.design.tables) !==
@@ -588,6 +610,145 @@ class DesignerEditor {
             )
               next.pendingMigration = null;
             await update(next, version);
+            break;
+          }
+          case "compare": {
+            let target;
+            let label;
+            if (message.source === "file") {
+              const files = await vscode.window.showOpenDialog({
+                canSelectMany: false,
+                filters: { "ORM design": ["json"] },
+              });
+              if (!files?.length) break;
+              target = D.parseDocument(
+                Buffer.from(
+                  await vscode.workspace.fs.readFile(files[0]),
+                ).toString("utf8"),
+              ).design;
+              label = path.basename(files[0].fsPath);
+            } else if (message.source === "live") {
+              target =
+                (await inspect(wrapper, connection(wrapper))) ||
+                D.createDesign(
+                  wrapper.design.schema,
+                  false,
+                  wrapper.provider || "postgres",
+                ).design;
+              label = "Connected database · " + target.schema;
+            } else
+              throw Error("Choose a live database or saved design to compare.");
+            const report = S.compare(wrapper.design, target);
+            comparisonReport = report;
+            await send("comparison", { report, label, version });
+            break;
+          }
+          case "exportComparison": {
+            if (!comparisonReport)
+              throw Error("Run a schema comparison first.");
+            const uri = await vscode.window.showSaveDialog({
+              filters: { "Schema comparison": ["md"] },
+            });
+            if (!uri) break;
+            if (!uri.fsPath.toLowerCase().endsWith(".md"))
+              throw Error("Choose a Markdown file.");
+            await writeExport(uri.fsPath, S.reportMarkdown(comparisonReport));
+            await send("status", {
+              text: "Last schema comparison exported; no database changes applied.",
+            });
+            break;
+          }
+          case "export": {
+            const format = message.format;
+            if (!["html", "md"].includes(format))
+              throw Error("Choose HTML or Markdown.");
+            const contents = S.documentation(wrapper, format);
+            const uri = await vscode.window.showSaveDialog({
+              defaultUri: vscode.Uri.joinPath(
+                document.uri,
+                "..",
+                "schema." + format,
+              ),
+              filters: { "Schema documentation": [format] },
+            });
+            if (!uri) break;
+            if (
+              !uri.fsPath.toLowerCase().endsWith("." + format) ||
+              uri.fsPath === document.uri.fsPath
+            )
+              throw Error("Export to a separate documentation file.");
+            await writeExport(uri.fsPath, contents);
+            await send("status", {
+              text: "Schema documentation exported (metadata only).",
+            });
+            break;
+          }
+          case "query": {
+            queryResult = null;
+            if (P.provider(wrapper.provider).kind !== "relational")
+              throw Error("SQL queries require a relational database.");
+            const request = Q.validate(wrapper.design, message.request);
+            const active = connection(wrapper);
+            let data;
+            if ((wrapper.provider || "postgres") === "postgres") {
+              const temp = await fs.mkdtemp(
+                path.join(os.tmpdir(), "orm-query-"),
+              );
+              try {
+                const file = path.join(temp, "request.json");
+                await fs.writeFile(file, JSON.stringify(request), {
+                  mode: 0o600,
+                });
+                data = JSON.parse(
+                  (await this.runCli(["query", "--request", file], active))
+                    .stdout,
+                );
+              } finally {
+                await fs.rm(temp, { recursive: true, force: true });
+              }
+            } else {
+              const config =
+                vscode.workspace.getConfiguration("rustOrmDesigner");
+              data = await P.query(active, request, {
+                duckdb: config.get("duckdbPath", "") || "duckdb",
+                sqlite: config.get("sqlitePath", "") || "sqlite3",
+                mariadb: config.get("mariadbPath", "") || "mariadb",
+              });
+            }
+            if (document.version !== version)
+              throw Error(
+                "Design changed during the query; results were discarded.",
+              );
+            queryResult = { data, version };
+            await send("query", { data, version });
+            break;
+          }
+          case "queryCsv": {
+            if (!queryResult || queryResult.version !== version)
+              throw Error(
+                "Run a query against the current design before exporting its results.",
+              );
+            const uri = await vscode.window.showSaveDialog({
+              filters: { "Query results": ["csv"] },
+            });
+            if (uri) {
+              if (
+                document.version !== version ||
+                queryResult?.version !== version
+              )
+                throw Error(
+                  "The design changed while exporting. Run a query against the current design again.",
+                );
+              if (
+                !uri.fsPath.toLowerCase().endsWith(".csv") ||
+                uri.fsPath === document.uri.fsPath
+              )
+                throw Error("Export to a separate CSV file.");
+              await writeExport(uri.fsPath, S.csv(queryResult.data));
+              await send("status", {
+                text: "Query results exported. CSV contains application data.",
+              });
+            }
             break;
           }
           case "undo":

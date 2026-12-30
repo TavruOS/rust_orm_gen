@@ -140,6 +140,43 @@ async function main({ onSnapshot: capture = async () => {} } = {}) {
         assert.deepEqual(viewsOnly.catalog.keys, []);
         assert.deepEqual(viewsOnly.catalog.relationships, []);
       }
+      const request = {
+        schema,
+        table: "child",
+        columns: ["a", "note"],
+        limit: 3,
+        orderBy: "a",
+        descending: true,
+        filter: { column: "note", operator: "contains", value: "preview" },
+      };
+      const queried = await P.query({ provider: id, file }, request, clients);
+      assert.equal(queried.rows.length, 3);
+      assert.equal(queried.rows[0][0], "15");
+      assert.equal(
+        (
+          await P.query(
+            { provider: id, file },
+            {
+              ...request,
+              filter: {
+                ...request.filter,
+                operator: "equals",
+                value: "' OR 1=1; --",
+              },
+            },
+            clients,
+          )
+        ).rows.length,
+        0,
+      );
+      await assert.rejects(
+        P.query(
+          { provider: id, file },
+          { ...request, columns: ["note; DROP TABLE child"] },
+          clients,
+        ),
+        /accessible/,
+      );
       await onSnapshot(id, snapshot, { provider: id, file });
       assert.equal(
         hash(await fs.readFile(file)),
@@ -215,7 +252,7 @@ async function main({ onSnapshot: capture = async () => {} } = {}) {
       "-uroot",
       "-pfixture_only",
       "--execute",
-      "CREATE DATABASE app;CREATE TABLE app.parent(a INT,b INT,PRIMARY KEY(a,b));CREATE TABLE app.child(a INT,b INT,note VARCHAR(50) DEFAULT 'example',FOREIGN KEY(a,b) REFERENCES parent(a,b));CREATE USER 'orm_reader'@'%' IDENTIFIED BY 'fixture_read_only';GRANT SELECT ON app.* TO 'orm_reader'@'%';",
+      "CREATE DATABASE app;CREATE TABLE app.parent(a INT,b INT,PRIMARY KEY(a,b));CREATE TABLE app.child(a INT,b INT,note VARCHAR(50) DEFAULT 'example',FOREIGN KEY(a,b) REFERENCES parent(a,b));INSERT INTO app.parent VALUES(1,1),(2,2),(3,3);INSERT INTO app.child SELECT a,b,'preview example' FROM app.parent;CREATE USER 'orm_reader'@'%' IDENTIFIED BY 'fixture_read_only';GRANT SELECT ON app.* TO 'orm_reader'@'%';",
     ]);
     const mariaPort = docker(["port", maria, "3306/tcp"])
       .trim()
@@ -338,6 +375,35 @@ async function main({ onSnapshot: capture = async () => {} } = {}) {
     }
     console.log(
       "PASS: MariaDB SELECT+REFERENCES account, hidden-metadata detection, ordered composite relationships, TLS trust/hostname acceptance and rejection",
+    );
+    const mariaRequest = {
+      schema: "app",
+      table: "child",
+      columns: ["a", "note"],
+      limit: 2,
+      orderBy: "a",
+      descending: true,
+      filter: { column: "note", operator: "contains", value: "preview" },
+    };
+    const mariaRows = await P.query(trusted, mariaRequest, clients);
+    assert.equal(mariaRows.rows.length, 2);
+    assert.equal(mariaRows.rows[0][0], "3");
+    assert.equal(
+      (
+        await P.query(
+          trusted,
+          {
+            ...mariaRequest,
+            filter: {
+              ...mariaRequest.filter,
+              operator: "equals",
+              value: "' OR 1=1; --\\",
+            },
+          },
+          clients,
+        )
+      ).rows.length,
+      0,
     );
     await onSnapshot("mariadb", mariaDoc, trusted);
     const chroma = docker([

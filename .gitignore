@@ -1,5 +1,6 @@
 /target/
 /.env
+/.env.qualification
 /db/
 
 /examples/demo-app/src/db/

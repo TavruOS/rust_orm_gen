@@ -1,0 +1,38 @@
+name: Hosted vector qualification
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Dedicated hosted test provider (read-only)
+        required: true
+        type: choice
+        options: [pinecone, zilliz]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: vector-qualification
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: cargo build --locked
+      - name: Inspect, preview and compile from hosted test metadata
+        env:
+          QUALIFY_PROVIDER: ${{ inputs.provider }}
+          PINECONE_URL: ${{ vars.PINECONE_URL }}
+          PINECONE_SCHEMA: ${{ vars.PINECONE_SCHEMA }}
+          PINECONE_OBJECT: ${{ vars.PINECONE_OBJECT }}
+          PINECONE_NAMESPACE: ${{ vars.PINECONE_NAMESPACE }}
+          PINECONE_TOKEN: ${{ secrets.PINECONE_TOKEN }}
+          ZILLIZ_URL: ${{ vars.ZILLIZ_URL }}
+          ZILLIZ_SCHEMA: ${{ vars.ZILLIZ_SCHEMA }}
+          ZILLIZ_OBJECT: ${{ vars.ZILLIZ_OBJECT }}
+          ZILLIZ_TOKEN: ${{ secrets.ZILLIZ_TOKEN }}
+        run: node vscode/test/hosted-qualification.js "$QUALIFY_PROVIDER"
