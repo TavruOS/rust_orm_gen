@@ -1099,6 +1099,52 @@ test("query requests are temporary and CSV becomes stale after edits", async (t)
   errorMatches(h.panel, /Run a query against the current design/);
 });
 
+test("existing SQL editors reject queries and discard cached results after workspace trust is revoked", async (t) => {
+  const P = require("../src/providers");
+  const { inspect, query } = P;
+  t.after(() => Object.assign(P, { inspect, query }));
+  const h = await harness(t, D.createDesign("main", false, "sqlite"));
+  P.inspect = async () =>
+    P.documentFor("sqlite", "main", [
+      { kind: "table", name: "items" },
+      {
+        kind: "column",
+        table: "items",
+        name: "id",
+        type: "INTEGER",
+        nullable: false,
+      },
+    ]);
+  h.folders.push([h.uri(path.join(h.root, "demo.sqlite"))]);
+  h.picks.push("Use for this session only");
+  await h.panel.handle({ type: "connect" });
+  let queries = 0;
+  P.query = async () => {
+    queries++;
+    return { columns: ["id"], rows: [["17"]] };
+  };
+  const message = {
+    type: "query",
+    request: {
+      schema: "main",
+      table: "items",
+      columns: ["id"],
+      limit: 1,
+      descending: false,
+    },
+  };
+  await h.panel.handle(message);
+  assert.equal(queries, 1);
+  assert.equal(h.panel.messages.filter((m) => m.type === "query").length, 1);
+  h.vscode.workspace.isTrusted = false;
+  await h.panel.handle(message);
+  errorMatches(h.panel, /Workspace trust is required/);
+  assert.equal(queries, 1, "revoked trust must prevent database access");
+  assert.equal(h.panel.messages.filter((m) => m.type === "query").length, 1);
+  await h.panel.handle({ type: "queryCsv" });
+  errorMatches(h.panel, /Run a query against the current design/);
+});
+
 test("documentation export replaces a linked destination without overwriting its original file", async (t) => {
   const h = await planned(t);
   const original = await fs.readFile(h.panel.document.uri.fsPath, "utf8");
